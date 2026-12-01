@@ -77,7 +77,7 @@ button:hover, select:hover { border-color: var(--ink-2); }
 .crumbs b { color: var(--ink); font-weight: 600; }
 
 .empty { color: var(--muted); padding: 40px; text-align: center; }
-.foot { color: var(--muted); font-size: 11px; margin: 4px 0 0; }
+.foot { color: var(--muted); font-size: 11px; margin: 0 0 6px; }
 
 /* ---------- side panel ---------- */
 #detail h2 { font-size: 15px; font-weight: 600; margin: 0; }

@@ -48,6 +48,7 @@
     </select>
     <button id="howBuilt" type="button" class="hb-btn" title="Tables, keys and SQL behind this diagram">🛠 How it's built</button>
   </div>
+  <p class="foot" id="foot"></p>
 
   <div class="layout">
     <div class="chart">
@@ -57,7 +58,6 @@
     </div>
     <aside id="detail"></aside>
   </div>
-  <p class="foot" id="foot"></p>
   <div id="hbBackdrop" hidden></div>
   <section id="built" hidden role="dialog" aria-label="How it's built"></section>
 </main>
@@ -99,7 +99,7 @@
   #built .hb-foot { margin: 8px 0 0; color: var(--muted, #888); font-size: 11.5px; }
   /* exact numbers on hover (side panel and KPIs) */
   [data-tip] { position: relative; cursor: help; text-decoration: underline dotted #0004; text-underline-offset: 3px; }
-    [data-tip]:hover::after { content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 4px); z-index: 50;
+  [data-tip]:hover::after { content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 4px); z-index: 50;
     width: max-content; max-width: 210px; white-space: normal; text-align: left;   /* wraps instead of running off the panel */
     font: 12px/1.3 system-ui, -apple-system, sans-serif; font-weight: 500; font-style: normal;
     color: #fff; background: #222; padding: 4px 8px; border-radius: 5px; pointer-events: none; }
@@ -108,7 +108,7 @@
 // ---------- setup ----------
 const GROUP_NAMES = { dx: "Diagnosis group", mdc: "DRG category (MDC)", acu: "Triage acuity (ESI)", age: "Age group",
   sex: "Sex", race: "Race / ethnicity", ins: "Insurance", arr: "Arrival", freq: "ED visits per patient",
-  dx1: "Body system (ICD chapter) · click to open", dx2: "Condition group · click to open", dx3: "Diagnosis as coded" };
+  dx1: "Body system (ICD chapter)", dx2: "Condition group", dx3: "Diagnosis as coded" };
 const GROUP_ORDER = ["dx", "acu", "age", "sex", "race", "ins", "arr", "freq", "mdc"];   // order used after zooming in
 const ONTO = ["dx1", "dx2", "dx3"];                       // diagnosis ontology: a click opens the next level
 const STAGES = ["group", "leave", "hosp", "dis"];
@@ -169,7 +169,7 @@ const STAGE_SOURCE = [null,
 const EXTRAS = [
   ["Time", "<code>TIMESTAMPDIFF(MINUTE, intime, outtime)/60</code> (ED hours) and <code>TIMESTAMPDIFF(MINUTE, admittime, dischtime)/1440</code> (hospital days, <code>hosp_los_days</code>) · temporal queries", ["edstays", "admissions"]],
   ["One row per ED visit", "Cloud SQL (MySQL) joins the normalized tables into one row per <code>stay_id</code>, exported once to Python", []],
-  ["Aggregation + privacy", "build_data.py pre-builds one view per category (<code>GROUP BY</code> that category and the care stages); groups under 11 visits are merged into “Other” before export (like <code>HAVING COUNT(*) &gt;= 11</code>)", []],
+  ["Aggregation + privacy", "build_data.py pre-builds one view per category (<code>GROUP BY</code> that category and the care stages); groups under 11 visits are merged into “Other” before export (like <code>HAVING COUNT(*) &gt;= 11</code>), and every count is rounded to the nearest 5", []],
 ];
 
 // ERD: tables, keys (PK / FK) and the columns the dashboard uses. Lines = foreign key -> primary key.
@@ -229,9 +229,9 @@ function renderBuilt() {
     <div class="hb-cols">${srcs.map(card).join("")}</div>
     <div class="hb-sec">Across the whole diagram</div>
     <div class="hb-extras">${EXTRAS.map(([t, txt], i) => `<div class="hb-card" data-extra="${i}"><h4>${t}</h4><span class="hb-line">${txt}</span></div>`).join("")}</div>
-    <div class="hb-sec">Data model (ERD)</div>
+    <div class="hb-sec">Data model (ERD) · hover a card above to light up its tables</div>
     ${erdSvg()}
-    <p class="hb-foot">🔑 primary key · ↗ foreign key ·
+    <p class="hb-foot">🔑 primary key · ↗ foreign key · each line joins a foreign key to the primary key it points to.
       MIMIC-IV is normalized (each fact is stored once, in one table); our query joins the tables back into one row per ED visit.</p>`;
   el.querySelector(".hb-x").onclick = () => toggleBuilt(false);
   el.querySelectorAll(".hb-card").forEach(c => c.onmouseenter = () => {
@@ -560,7 +560,7 @@ function renderDetail() {
     ${showAdm && d.adm != null ? `<i>${tipped(share(100 * d.adm) + " admitted", ofTip(d.admN, d.n, "admitted"))}</i>` : ""}</div>`).join("");
 
   el.innerHTML = `<h2>${z ? z.val.trim() : "All visits"}</h2><div class="n">${count(p.n)} visits${zoomed ? ` · ${pct(p.n, all.n)} of all visits` : ""}</div>
-        <div class="outs${zoomed ? "" : " solo"}">${outcomes}</div>
+    <div class="outs${zoomed ? "" : " solo"}">${outcomes}</div>
     <h3>Demographics</h3>
     <div class="tabs">${DEMO_TABS.map(([k, label]) => `<button type="button" data-tab="${k}" class="${k === demoTab ? "on" : ""}">${label}</button>`).join("")}</div>
     <div class="bars">${bars || `<p class="n">No data</p>`}${demoTab === "ins" ? `<p class="note">admitted visits only</p>` : ""}</div>
