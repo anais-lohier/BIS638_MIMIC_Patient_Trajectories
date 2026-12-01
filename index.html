@@ -1,0 +1,566 @@
+<!--
+  Where do ED patients go? — BIS 638, Team SQLevitating
+  To view it: pip install -r requirements.txt
+              python build_data.py data/analysis_sample.xlsx
+              python -m http.server 8000   (then open port 8000 from the Ports tab)
+  This page reads data.json (pre-built, privacy-safe views made by build_data.py).
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ED Patient Pathways</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>Where do ED patients go?</h1>
+      <p class="subtitle">MIMIC-IV emergency visits, from the ED to hospital discharge</p>
+    </div>
+    <div class="kpis" id="kpis"></div>
+  </div>
+
+  <div class="filters" id="filters">
+    <select id="groupBy" class="on" title="Colour by">
+      <option value="dx1">by diagnosis (click a box to drill down)</option>
+      <option value="dx2" hidden>by clinical concept</option>
+      <option value="dx3" hidden>by diagnosis</option>
+      <option value="dx">by diagnosis group</option>
+      <option value="mdc">by DRG category (MDC)</option>
+      <option value="acu">by acuity</option>
+      <option value="age">by age</option>
+      <option value="sex">by sex</option>
+      <option value="race">by race / ethnicity</option>
+      <option value="ins">by insurance</option>
+      <option value="arr">by arrival</option>
+      <option value="freq">by visit frequency</option>
+    </select>
+    <select id="topN" class="on" title="How many groups to colour">
+      <option value="3">top 3</option>
+      <option value="5">top 5</option>
+      <option value="8" selected>top 8</option>
+    </select>
+    <button id="howBuilt" type="button" class="hb-btn" title="Tables, keys and SQL behind this diagram">🛠 How it's built</button>
+  </div>
+
+  <div class="layout">
+    <div class="chart">
+      <div class="crumbs" id="crumbs"></div>
+      <div id="sankey"></div>
+      <div id="tip" hidden></div>
+    </div>
+    <aside id="detail"></aside>
+  </div>
+  <p class="foot" id="foot"></p>
+  <div id="hbBackdrop" hidden></div>
+  <section id="built" hidden role="dialog" aria-label="How it's built"></section>
+</main>
+
+<style>
+  /* "How it's built" pop-up. All classes start with hb- so they never clash with style.css,
+     and the panel is position:fixed, so it sits above the page instead of inside its layout. */
+  .hb-btn { font: inherit; font-size: 12px; font-weight: 600; padding: 5px 14px; border: 0; border-radius: 14px;
+            background: #4f46e5; color: #fff; cursor: pointer; white-space: nowrap; box-shadow: 0 1px 3px #4f46e555; }
+  .hb-btn:hover { background: #4338ca; }
+  #hbBackdrop { position: fixed; inset: 0; background: #0005; z-index: 999; }
+  #built { position: fixed; top: 4vh; left: 50%; transform: translateX(-50%); width: min(1150px, 94vw); max-height: 92vh;
+           overflow: auto; z-index: 1000; background: var(--page, #fff); border-radius: 12px; box-shadow: 0 12px 40px #0004;
+           padding: 18px 22px 16px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2, #444); box-sizing: border-box; }
+  #built[hidden], #hbBackdrop[hidden] { display: none; }
+  #built .hb-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  #built .hb-head h2 { margin: 0; font-size: 17px; color: var(--ink, #222); }
+  #built .hb-head span { color: var(--muted, #888); font-size: 12px; margin-left: 8px; }
+  #built .hb-x { font-size: 20px; line-height: 1; border: 0; background: none; cursor: pointer; color: var(--ink-2, #444); padding: 0 4px; }
+  #built .hb-sec { margin: 14px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted, #888); }
+  #built .hb-cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  #built .hb-extras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  #built .hb-card { display: block; border: 1px solid #0002; border-radius: 8px; padding: 9px 11px; transition: border-color .15s, background .15s; }
+  #built .hb-card.hb-hot { border-color: var(--c1, #4e79a7); background: #4e79a712; }
+  #built .hb-card h4 { margin: 0 0 6px; font-size: 13px; color: var(--ink, #222); }
+  #built .hb-line { display: block; margin: 4px 0; }
+  #built .hb-tag { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted, #888); }
+  #built code { display: inline; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+                background: #0000000b; padding: 1px 4px; border-radius: 3px; white-space: normal; word-break: break-word; }
+  #built svg { display: block; width: 100%; max-width: 1000px; height: auto; margin: 4px auto 0; }
+  #built svg .tbl rect { fill: var(--page, #fff); stroke: #0003; }
+  #built svg .tbl.hb-hot rect { stroke: var(--c1, #4e79a7); stroke-width: 2; fill: #4e79a714; }
+  #built svg .tbl .hd { fill: #00000010; stroke: none; }
+  #built svg .tbl.hb-hot .hd { fill: #4e79a740; }
+  #built svg text { font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--ink-2, #444); }
+  #built svg text.nm { font-weight: 700; fill: var(--ink, #222); }
+  #built svg .fk { stroke: #0004; fill: none; }
+  #built svg .klabel { fill: var(--muted, #888); font-size: 9.5px; }
+  #built .hb-foot { margin: 8px 0 0; color: var(--muted, #888); font-size: 11.5px; }
+  /* exact numbers on hover (side panel and KPIs) */
+  [data-tip] { position: relative; cursor: help; text-decoration: underline dotted #0004; text-underline-offset: 3px; }
+  [data-tip]:hover::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 50;
+    white-space: nowrap; font: 12px/1.3 system-ui, -apple-system, sans-serif; font-weight: 500; font-style: normal;
+    color: #fff; background: #222; padding: 4px 8px; border-radius: 5px; pointer-events: none; }
+</style>
+<script>
+// ---------- setup ----------
+const GROUP_NAMES = { dx: "Diagnosis group", mdc: "DRG category (MDC)", acu: "Triage acuity (ESI)", age: "Age group",
+  sex: "Sex", race: "Race / ethnicity", ins: "Insurance", arr: "Arrival", freq: "ED visits per patient",
+  dx1: "Body system (ICD chapter) · click to open", dx2: "Condition group · click to open", dx3: "Diagnosis as coded" };
+const GROUP_ORDER = ["dx", "acu", "age", "sex", "race", "ins", "arr", "freq", "mdc"];   // order used after zooming in
+const ONTO = ["dx1", "dx2", "dx3"];                       // diagnosis ontology: a click opens the next level
+const STAGES = ["group", "leave", "hosp", "dis"];
+const HEADERS = ["", "Left the ED", "In the hospital", "Discharged to"];
+const ORDERED = new Set(["acu", "age", "freq"]);           // keep natural order (ESI 1 -> 5, youngest -> oldest)
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const PALETTE = () => [1, 2, 3, 4, 5, 6, 7, 8].map(k => css("--c" + k));
+const $ = (id) => document.getElementById(id);
+
+// data.json holds pre-built views; every number in it covers at least 11 visits (or is null = "<11").
+// trail = the boxes you clicked into, e.g. [{key:"dx1", val:"Circulatory"}, {key:"dx2", val:"Heart failure"}]
+let D, M, trail = [], nodeMeta = [], linkMeta = [], bound = false;
+const zoomCond = () => trail.at(-1) || null;
+
+// ---------- number formatting (null = fewer than 11 visits) ----------
+const fmt = (x, d = 0) => x == null || !isFinite(x) ? "—" : x.toLocaleString(undefined, { maximumFractionDigits: d });
+const count = (n) => n == null ? `<${M}` : fmt(n);
+const share = (x) => x === 0 ? "–" : x < 1 ? x.toFixed(2) + "%" : x.toFixed(1) + "%";   // 0.46%, not 0%
+const pct = (a, b) => a == null ? `<${M}` : !b ? "—" : share(100 * a / b);
+const tipped = (txt, tip) => tip ? `<span data-tip="${tip}">${txt}</span>` : txt;      // hover shows the exact count
+const ofTip = (a, b, what = "visits") => `${count(a)} of ${count(b)} ${what}`;
+const statsLine = (s) => [
+  [fmt(s.age), "age"],
+  [(s.edMed ?? s.ed) == null ? "—" : fmt(s.edMed ?? s.ed, 1) + "h", "in ED"],
+  [(s.losMed ?? s.los) == null ? "—" : fmt(s.losMed ?? s.los, 1) + "d", "stay"],
+  [pct(s.died, s.n), "died"],
+].filter(([v]) => v !== "—");
+
+// ---------- which view to show ----------
+const view = () => { const z = zoomCond(); return z ? D.zoom[`${z.key}=${z.val}|${$("groupBy").value}`] : D.base[$("groupBy").value]; };
+const condKey = (m) => m.stage === 0 ? $("groupBy").value : STAGES[m.stage];
+
+// ---------- "How it's built": where each column comes from (class concepts) ----------
+// CHECK THESE against your team's SQL. Edit the text here only.
+const GROUP_SOURCE = {   // first column depends on the "by ..." menu
+  dx1: { tables: ["diagnosis"], src: "ed.diagnosis.icd_code (seq_num = 1)", sql: "LEFT JOIN diagnosis USING (stay_id) · WHERE seq_num = 1", note: "mapped by ontology.py: ICD chapter › concept › code" },
+  dx2: null, dx3: null,
+  dx:  { tables: ["diagnosis"], src: "ed.diagnosis.icd_code (seq_num = 1)", sql: "LEFT JOIN diagnosis USING (stay_id) · CASE on ICD chapter" },
+  mdc: { tables: ["drgcodes"], src: "hosp.drgcodes.drg_code → MDC", sql: "LEFT JOIN drgcodes USING (hadm_id)", note: "exists only for admitted visits" },
+  acu: { tables: ["triage"], src: "ed.triage.acuity (ESI 1–5)", sql: "JOIN triage USING (stay_id)" },
+  age: { tables: ["patients", "edstays"], src: "patients.anchor_age + years since anchor_year", sql: "JOIN patients USING (subject_id) · EXTRACT(YEAR FROM intime)" },
+  sex: { tables: ["patients"], src: "hosp.patients.gender", sql: "JOIN patients USING (subject_id)" },
+  race: { tables: ["edstays"], src: "ed.edstays.race → grouped", sql: "CASE WHEN race LIKE 'WHITE%' …" },
+  ins: { tables: ["admissions"], src: "hosp.admissions.insurance", sql: "LEFT JOIN admissions USING (hadm_id)", note: "missing for ED-only visits (no hadm_id)" },
+  arr: { tables: ["edstays"], src: "ed.edstays.arrival_transport", sql: "edstays (no join needed)" },
+  freq: { tables: ["edstays"], src: "visits per patient", sql: "COUNT(*) OVER (PARTITION BY subject_id)", note: "window function: longitudinal, within patient" },
+};
+GROUP_SOURCE.dx2 = GROUP_SOURCE.dx3 = GROUP_SOURCE.dx1;
+const STAGE_SOURCE = [null,
+  { tables: ["edstays", "admissions"], src: "ed.edstays.disposition + admissions.admission_type", sql: "LEFT JOIN admissions ON edstays.hadm_id = admissions.hadm_id · CASE → Home / Admitted / Observation / Left early" },
+  { tables: ["icustays", "admissions"], src: "icu.icustays.first_careunit (else Ward)", sql: "LEFT JOIN icustays USING (hadm_id) · first stay: ROW_NUMBER() OVER (PARTITION BY hadm_id ORDER BY intime) = 1" },
+  { tables: ["admissions"], src: "hosp.admissions.discharge_location, hospital_expire_flag", sql: "CASE → Home / Facility / Hospice / Died" },
+];
+const EXTRAS = [
+  ["Time", "<code>TIMESTAMPDIFF(MINUTE, intime, outtime)/60</code> (ED hours) and <code>TIMESTAMPDIFF(MINUTE, admittime, dischtime)/1440</code> (hospital days, <code>hosp_los_days</code>) · temporal queries", ["edstays", "admissions"]],
+  ["One row per ED visit", "Cloud SQL (MySQL) joins the normalized tables into one row per <code>stay_id</code>, exported once to Python", []],
+  ["Aggregation + privacy", "build_data.py pre-builds one view per category (<code>GROUP BY</code> that category and the care stages); groups under 11 visits are merged into “Other” before export (like <code>HAVING COUNT(*) &gt;= 11</code>)", []],
+];
+
+// ERD: tables, keys (PK / FK) and the columns the dashboard uses. Lines = foreign key -> primary key.
+const ERD = {
+  patients:   { x: 10,  y: 34,  mod: "hosp", rows: [["PK", "subject_id"], ["", "gender"], ["", "anchor_age"]] },
+  edstays:    { x: 260, y: 34,  mod: "ed",   rows: [["PK", "stay_id"], ["FK", "subject_id"], ["FK", "hadm_id"], ["", "intime · outtime"], ["", "disposition"]] },
+  admissions: { x: 530, y: 34,  mod: "hosp", rows: [["PK", "hadm_id"], ["FK", "subject_id"], ["", "admittime · dischtime"], ["", "discharge_location"], ["", "insurance"]] },
+  icustays:   { x: 800, y: 34,  mod: "icu",  rows: [["PK", "stay_id"], ["FK", "hadm_id"], ["", "first_careunit"]] },
+  triage:     { x: 130, y: 150, mod: "ed",   rows: [["FK", "stay_id"], ["", "acuity"]] },
+  diagnosis:  { x: 330, y: 150, mod: "ed",   rows: [["FK", "stay_id"], ["", "seq_num · icd_code"], ["", "icd_version"]] },
+  drgcodes:   { x: 560, y: 150, mod: "hosp", rows: [["FK", "hadm_id"], ["", "drg_code"]] },
+};
+const FKS = [["edstays", "patients", "subject_id"], ["admissions", "edstays", "hadm_id"], ["icustays", "admissions", "hadm_id"],
+  ["triage", "edstays", "stay_id"], ["diagnosis", "edstays", "stay_id"], ["drgcodes", "admissions", "hadm_id"],
+  ["admissions", "patients", "subject_id"]];
+const TW = 190, RH = 14, HH = 18;
+
+function erdSvg() {
+  const h = (t) => HH + ERD[t].rows.length * RH + 4;
+  const mid = (t) => ({ cx: ERD[t].x + TW / 2, top: ERD[t].y, bot: ERD[t].y + h(t), l: ERD[t].x, r: ERD[t].x + TW, cy: ERD[t].y + HH / 2 + 2 });
+  const lines = FKS.map(([from, to, key]) => {
+    const a = mid(from), b = mid(to);
+    let d, lx, ly;
+    if (from === "admissions" && to === "patients") {          // arc over the top row
+      d = `M${a.cx},${a.top} C${a.cx},${4} ${b.cx},${4} ${b.cx},${b.top}`; lx = (a.cx + b.cx) / 2; ly = 12;
+    } else if (a.top === b.top) {                                  // same row: side to side
+      const [x1, x2] = a.l > b.l ? [a.l, b.r] : [a.r, b.l]; d = `M${x1},${a.cy} L${x2},${b.cy}`; lx = (x1 + x2) / 2; ly = a.cy - 4;
+    } else {                                                       // bottom row up to top row
+      d = `M${a.cx},${a.top} C${a.cx},${a.top - 20} ${b.cx},${b.bot + 20} ${b.cx},${b.bot}`; lx = (a.cx + b.cx) / 2 + 4; ly = (a.top + b.bot) / 2;
+    }
+    return `<path class="fk" d="${d}"/><text class="klabel" x="${lx}" y="${ly}" text-anchor="middle">${key}</text>`;
+  }).join("");
+  const boxes = Object.entries(ERD).map(([t, e]) => `<g class="tbl" data-t="${t}">
+      <rect x="${e.x}" y="${e.y}" width="${TW}" height="${h(t)}" rx="5"/>
+      <rect class="hd" x="${e.x + 1}" y="${e.y + 1}" width="${TW - 2}" height="${HH - 1}" rx="4"/>
+      <text class="nm" x="${e.x + 8}" y="${e.y + 13}">${e.mod}.${t}</text>
+      ${e.rows.map(([k, c], i) => `<text x="${e.x + 8}" y="${e.y + HH + 12 + i * RH}">${k ? `<tspan font-weight="700">${k === "PK" ? "🔑 " : "↗ "}</tspan>` : "   "}${c}</text>`).join("")}
+    </g>`).join("");
+  return `<svg viewBox="0 0 1000 ${150 + 6 * RH}" role="img" aria-label="Entity-relationship diagram of the MIMIC-IV tables used">${lines}${boxes}</svg>`;
+}
+
+let showBuilt = false;
+function renderBuilt() {
+  const el = $("built");
+  el.hidden = !showBuilt; $("hbBackdrop").hidden = !showBuilt;
+  if (!showBuilt) return;
+  const key = $("groupBy").value;
+  const srcs = [GROUP_SOURCE[key] || {}, ...STAGE_SOURCE.slice(1)];
+  const titles = [GROUP_NAMES[key], ...HEADERS.slice(1)];
+  const card = (s, i) => `<div class="hb-card" data-stage="${i}"><h4>${i + 1}. ${titles[i]}</h4>
+      <span class="hb-line"><span class="hb-tag">from</span><code>${s.src || ""}</code></span>
+      <span class="hb-line"><span class="hb-tag">SQL</span><code>${s.sql || ""}</code></span>
+      ${s.note ? `<span class="hb-line"><span class="hb-tag">note</span>${s.note}</span>` : ""}</div>`;
+  el.innerHTML = `<div class="hb-head"><h2>How it's built<span>MIMIC-IV tables → Cloud SQL (MySQL) → Python → this diagram</span></h2>
+      <button type="button" class="hb-x" title="Close (Esc)">×</button></div>
+    <div class="hb-sec">Each column of the diagram, left to right</div>
+    <div class="hb-cols">${srcs.map(card).join("")}</div>
+    <div class="hb-sec">Across the whole diagram</div>
+    <div class="hb-extras">${EXTRAS.map(([t, txt], i) => `<div class="hb-card" data-extra="${i}"><h4>${t}</h4><span class="hb-line">${txt}</span></div>`).join("")}</div>
+    <div class="hb-sec">Data model (ERD) · hover a card above to light up its tables</div>
+    ${erdSvg()}
+    <p class="hb-foot">🔑 primary key · ↗ foreign key · each line joins a foreign key to the primary key it points to.
+      MIMIC-IV is normalized (each fact is stored once, in one table); our query joins the tables back into one row per ED visit.</p>`;
+  el.querySelector(".hb-x").onclick = () => toggleBuilt(false);
+  el.querySelectorAll(".hb-card").forEach(c => c.onmouseenter = () => {
+    const t = c.dataset.stage != null ? srcs[+c.dataset.stage].tables : EXTRAS[+c.dataset.extra][2];
+    lightUp(t || [], c);
+  });
+  el.querySelector(".hb-cols").onmouseleave = el.querySelector(".hb-extras").onmouseleave = () => lightUp([]);
+}
+function lightUp(tables, cardEl) {
+  const el = $("built"); if (!showBuilt) return;
+  el.querySelectorAll(".tbl").forEach(g => g.classList.toggle("hb-hot", tables.includes(g.dataset.t)));
+  el.querySelectorAll(".hb-card").forEach(c => c.classList.toggle("hb-hot", c === cardEl));
+}
+function lightStage(stage) {
+  if (!showBuilt) return;
+  const s = stage === 0 ? GROUP_SOURCE[$("groupBy").value] : STAGE_SOURCE[stage];
+  lightUp(s ? s.tables : [], document.querySelector(`#built .hb-card[data-stage="${stage}"]`));
+}
+function toggleBuilt(on) { showBuilt = on; renderBuilt(); }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && showBuilt) toggleBuilt(false); });
+
+// ---------- load ----------
+fetch("data.json").then(r => {
+  if (!r.ok) throw new Error("data.json not found — run build_data.py first");
+  return r.json();
+}).then(data => {
+  D = data; M = data.minCell;
+  $("groupBy").onchange = render;
+  $("topN").onchange = render;
+  $("howBuilt").onclick = () => toggleBuilt(true);
+  $("hbBackdrop").onclick = () => toggleBuilt(false);
+  bindClicks($("sankey"));
+  $("detail").addEventListener("click", (e) => {           // demographics tabs
+    const t = e.target.closest("[data-tab]"); if (t) { demoTab = t.dataset.tab; renderDetail(); }
+  });
+  $("foot").textContent = `Hover a box or ribbon for numbers · click to zoom in · ribbon width = number of visits · ` +
+    `every number covers at least ${M} visits; smaller groups are combined into "Other".` +
+    (D.ontology ? ` · Diagnoses: ICD-9 and ICD-10 codes are sorted into the same condition groups (ontology.py).` : "");
+  if (D.synthetic) document.querySelector(".subtitle").insertAdjacentHTML("beforeend",
+    ` <span style="margin-left:8px;padding:1px 6px;border-radius:4px;background:#fde68a;color:#78350f;font-size:11px;font-weight:600">SYNTHETIC DEMO DATA — not MIMIC</span>`);
+  render();
+}).catch(err => { document.querySelector("main").innerHTML = `<p class="empty">${err.message}</p>`; });
+
+function render() { syncMenu(); renderCrumbs(); renderKpis(); renderSankey(); renderDetail(); renderBuilt(); }
+
+// only offer colourings that were pre-built for the current view
+function syncMenu() {
+  const z = zoomCond();
+  const ok = new Set(z ? (D.zoomable[`${z.key}=${z.val}`] || []) : Object.keys(D.base));
+  [...$("groupBy").options].forEach(o => {
+    o.disabled = !ok.has(o.value);
+    if (ONTO.includes(o.value) && o.value !== "dx1") o.hidden = !ok.has(o.value);   // dx2/dx3 only appear when drilling
+  });
+  if (!ok.has($("groupBy").value)) $("groupBy").value = [...ONTO, ...GROUP_ORDER].find(k => ok.has(k));
+}
+
+// ---------- zoom: one level, plus drilling down the diagnosis ontology (chapter › concept › diagnosis) ----------
+function zoomBlocked(m) {
+  if (!m) return "nothing to zoom into";
+  const z = zoomCond(), key = condKey(m);
+  const drilling = z && m.stage === 0 && ONTO_NEXT_OF(z.key) === key;   // e.g. Circulatory › Heart failure
+  if (z && !drilling) return "one zoom level: go back to All visits to explore another box";
+  if (key === "dx3") return "this is the most detailed diagnosis level";
+  if (m.name === "Other groups") return "small groups combined for privacy";
+  if (D.zoomable[`${key}=${m.name}`]) return null;
+  if (m.value < D.zoomMin) return `too few visits to zoom (under ${D.zoomMin})`;
+  return "everyone here followed the same path: see the panel";
+}
+function ONTO_NEXT_OF(key) { const i = ONTO.indexOf(key); return i >= 0 && i < ONTO.length - 1 ? ONTO[i + 1] : null; }
+function zoomInto(m) {
+  const key = condKey(m);
+  trail.push({ key, val: m.name, prevGroup: $("groupBy").value });
+  const ok = D.zoomable[`${key}=${m.name}`];
+  if (m.stage === 0) $("groupBy").value = ONTO_NEXT_OF(key) || GROUP_ORDER.find(k => k !== key && ok.includes(k));
+  render();
+}
+function renderCrumbs() {
+  const el = $("crumbs");
+  el.innerHTML = trail.length ? [`<a data-i="0">← All visits</a>`, ...trail.map((z, i) =>
+    i === trail.length - 1 ? `<b>${z.val.trim()}</b>` : `<a data-i="${i + 1}">${z.val.trim()}</a>`)].join(" › ") : "";
+  el.querySelectorAll("a").forEach(a => a.onclick = () => {
+    const i = +a.dataset.i; $("groupBy").value = trail[i].prevGroup; trail = trail.slice(0, i); render(); });
+}
+
+function renderKpis() {
+  const p = view().panel;
+  $("kpis").innerHTML = [
+    [count(p.n), "visits"], [tipped(pct(p.adm, p.n), ofTip(p.adm, p.n)), "admitted"],
+    [tipped(pct(p.icu, p.n), ofTip(p.icu, p.n)), "ICU"], [tipped(pct(p.died, p.n), ofTip(p.died, p.n)), "died"],
+  ].map(([v, l]) => `<div><b>${v}</b>${l}</div>`).join("");
+}
+
+// ---------- combine pre-built groups (for "top 3/5") — merging only makes groups bigger ----------
+function mergeStats(list) {
+  if (list.length === 1) return { ...list[0] };
+  const n = list.reduce((t, x) => t + x.n, 0);
+  const wmean = (k) => { const ok = list.filter(x => x[k] != null); const w = ok.reduce((t, x) => t + x.n, 0);
+    return w ? ok.reduce((t, x) => t + x[k] * x.n, 0) / w : null; };
+  const died = list.some(x => x.died == null) ? null : list.reduce((t, x) => t + x.died, 0);
+  // medians can't be combined exactly, so merged boxes fall back to the average
+  return { n, died, age: wmean("age"), ed: wmean("ed"), los: wmean("los"), edMed: null, losMed: null };
+}
+
+function shapeView(v) {
+  const key = $("groupBy").value, N = +$("topN").value;
+  const groups = v.nodes.filter(n => n.s === 0 && n.name !== "Other groups").sort((a, b) => b.n - a.n);
+  const keep = new Set(groups.slice(0, N).map(g => g.name));
+  const pal = PALETTE(), color = new Map(groups.slice(0, N).map((g, k) => [g.name, pal[k]]));
+  const lab = (g) => keep.has(g) ? g : "Other groups";
+  const others = [...groups.slice(N).map(g => [g.name, g.n]), ...v.others];
+  const nodeBins = new Map();
+  v.nodes.forEach(n => { const name = n.s === 0 ? lab(n.name) : n.name, k = n.s + "|" + name;
+    if (!nodeBins.has(k)) nodeBins.set(k, { stage: n.s, name, parts: [] }); nodeBins.get(k).parts.push(n); });
+  const nodes = [...nodeBins.values()].map(b => ({ stage: b.stage, name: b.name, stats: mergeStats(b.parts) }));
+  const linkBins = new Map();
+  v.links.forEach(l => { const grp = lab(l.grp), a = l.s === 0 ? lab(l.a) : l.a, k = [l.s, a, l.b, grp].join("|");
+    if (!linkBins.has(k)) linkBins.set(k, { s: l.s, a, b: l.b, grp, parts: [] }); linkBins.get(k).parts.push(l); });
+  const links = [...linkBins.values()].map(b => ({ ...b, stats: mergeStats(b.parts) }));
+  return { key, nodes, links, others, color: (g) => color.get(g) || css("--flow") };
+}
+
+// ---------- Sankey ----------
+function renderSankey() {
+  const el = $("sankey"), v = view();
+  if (!v || !v.nodes.length) { Plotly.purge(el); bound = false; el.innerHTML = '<p class="empty">No visits</p>'; return; }
+  if (el.querySelector(".empty")) el.innerHTML = "";
+  const g = shapeView(v), total = v.n;
+
+  nodeMeta = g.nodes.map(n => ({ ...n, value: n.stats.n }));
+  const idx = new Map(nodeMeta.map((m, i) => [m.stage + "|" + m.name, i]));
+  placeNodes(g.key);
+
+  // thin group threads after the ED fold into one grey ribbon per path (less spaghetti)
+  const THREAD = 0.008, merged = new Map();
+  g.links.forEach(l => {
+    const grp = l.s > 0 && l.stats.n < THREAD * total ? null : l.grp, k = [l.s, l.a, l.b, grp].join("|");
+    if (!merged.has(k)) merged.set(k, { s: l.s, a: l.a, b: l.b, grp, parts: [] });
+    merged.get(k).parts.push(l.stats);
+  });
+  const groupAt = new Map();                               // visits of each group at each box (for hover %)
+  g.links.forEach(l => { const k = l.s + "|" + l.a + "|" + l.grp; groupAt.set(k, (groupAt.get(k) || 0) + l.stats.n); });
+  const firstCol = nodeMeta.filter(m => m.stage === 0).sort((a, b) => a.y - b.y).map(m => m.name);
+  const rank = (grp) => grp == null ? 999 : firstCol.indexOf(grp);
+  linkMeta = [...merged.values()].sort((x, y) => rank(x.grp) - rank(y.grp)).map(l => ({
+    ...l, from: idx.get(l.s + "|" + l.a), to: idx.get((l.s + 1) + "|" + l.b), stats: mergeStats(l.parts),
+    groupTotal: l.grp == null ? null : groupAt.get(l.s + "|" + l.a + "|" + l.grp) }));
+  const flow = css("--flow");
+
+  Plotly.react(el, [{
+    type: "sankey", arrangement: "fixed",                  // no dragging, so a click is always a click
+    textfont: { shadow: "none", size: 11, color: css("--ink") },
+    node: {
+      label: nodeMeta.map(() => ""),                       // labels drawn by drawLabels()
+      x: nodeMeta.map(m => m.x), y: nodeMeta.map(m => m.y),
+      pad: 12, thickness: 14, line: { width: 0 }, hoverinfo: "none",
+      color: nodeMeta.map(m => m.stage === 0 ? g.color(m.name) : css("--ink-2")),
+    },
+    link: {
+      source: linkMeta.map(l => l.from), target: linkMeta.map(l => l.to), value: linkMeta.map(l => l.stats.n),
+      hoverinfo: "none", color: linkMeta.map(l => l.grp != null ? g.color(l.grp) + "99" : flow + "73"),
+    },
+  }], {
+    paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    font: { family: "system-ui, -apple-system, Segoe UI, sans-serif", size: 11, color: css("--ink-2") },
+    margin: { l: 4, r: 4, t: 60, b: 4 }, autosize: true, annotations: headerNotes(g.key),
+  }, { responsive: true, displayModeBar: false }).then(() => drawLabels(el, g.key, v));
+  el._shape = g;
+  if (!bound) bindEvents(el);
+}
+
+function headerNotes(key) {
+  return HEADERS.map((t, s) => ({
+    text: s === 0 ? GROUP_NAMES[key] : t, x: [0, 0.34, 0.67, 1][s], y: 1, yanchor: "bottom", yshift: 34,
+    xref: "paper", yref: "paper", showarrow: false,
+    xanchor: s === 3 ? "right" : s === 0 ? "left" : "center", font: { size: 12, color: css("--ink-2") } }));
+}
+
+// labels: the name beside each box on a white background (skipped only if it would overlap)
+function drawLabels(el, key, v) {
+  const size = el._fullLayout && el._fullLayout._size; if (!size) return;
+  const notes = [], lastY = {}, colX = {};
+  [...el.querySelectorAll(".sankey-node")].map(e => e.__data__ && e.__data__.node).filter(Boolean)
+    .sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1)).forEach(d => {
+      const m = nodeMeta[d.pointNumber]; if (!m) return;
+      const mid = (d.y0 + d.y1) / 2;
+      colX[m.stage] = (d.x0 + d.x1) / 2;
+      if (lastY[m.stage] != null && mid - lastY[m.stage] < 15) return;
+      lastY[m.stage] = mid;
+      const toRight = m.stage < 3;
+      notes.push({ xref: "paper", yref: "paper", showarrow: false, captureevents: true, name: String(d.pointNumber),
+        x: (toRight ? d.x1 + 4 : d.x0 - 4) / size.w, y: 1 - mid / size.h, xanchor: toRight ? "left" : "right", yanchor: "middle",
+        text: `<b>${m.name.trim()}</b>`, font: { size: 11, color: css("--ink") }, bgcolor: css("--page") + "e6", borderpad: 2 });
+    });
+  const heads = headerNotes(key).map((n, s) => (s === 1 || s === 2) && colX[s] != null ? { ...n, x: colX[s] / size.w } : n);
+  Plotly.relayout(el, { annotations: [...heads, ...timeNotes(colX, size, v.panel), ...notes] });
+}
+// Time, written once in the gap between two columns: median hours in the ED, then median days
+// in hospital (admitted only). Taken from the view on screen, so it changes as you zoom.
+function timeNotes(colX, size, p) {
+  const at = (a, b) => colX[a] != null && colX[b] != null ? (colX[a] + 0.5 * (colX[b] - colX[a])) / size.w : null;
+  return [[at(0, 1), p.edMed, (x) => `~${fmt(x, 1)} h in ED (median)`], [at(2, 3), p.losMed, (x) => `~${fmt(x, 1)} d stay (median)`]]
+    .filter(([x, val]) => x != null && val != null)
+    .map(([x, val, txt]) => ({ text: `⏱ ${txt(val)} →`, x, y: 1, yanchor: "bottom", yshift: 6, xref: "paper", yref: "paper",
+      showarrow: false, xanchor: "center", font: { size: 12, color: css("--ink") }, bgcolor: "#0000000d", borderpad: 4 }));
+}
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => D && renderSankey(), 200); });
+
+// each step in its own column; ordered categories in natural order, others largest first; catch-alls last
+function placeNodes(groupKey) {
+  const X = [0.001, 0.34, 0.67, 0.999], GAP = 0.025;
+  const cols = [0, 1, 2, 3].map(s => nodeMeta.filter(m => m.stage === s));
+  const last = (m) => /^(Other|Other groups|Other ICU|Unknown|Not recorded)\s*$|^Other: /.test(m.name) ? 1 : 0;
+  cols.forEach((list, s) => list.sort((a, b) => last(a) - last(b) ||
+    (s === 0 && ORDERED.has(groupKey) ? a.name.localeCompare(b.name, undefined, { numeric: true }) : b.value - a.value)));
+  const scale = Math.min(...cols.filter(l => l.length).map(l => (1 - GAP * (l.length - 1)) / l.reduce((t, m) => t + m.value, 0)));
+  cols.forEach((list, s) => { let y = 0.001;
+    list.forEach(m => { const h = m.value * scale; m.x = X[s]; m.y = Math.min(0.999, y + h / 2); y += h + GAP; }); });
+}
+
+// ---------- hover cards + clicks ----------
+function bindEvents(el) {
+  const tip = $("tip"), box = el.parentElement;
+  let mouse = [0, 0];
+  box.addEventListener("mousemove", (e) => { const r = box.getBoundingClientRect(); mouse = [e.clientX - r.left, e.clientY - r.top];
+    if (!tip.hidden) placeTip(tip, box, mouse); });
+  el.on("plotly_hover", (ev) => {
+    const p = ev.points && ev.points[0]; if (!p) return;
+    const isNode = "sourceLinks" in p;
+    tip.innerHTML = isNode ? nodeCard(nodeMeta[p.pointNumber]) : linkCard(linkMeta[p.pointNumber]);
+    const hm = isNode ? nodeMeta[p.pointNumber] : nodeMeta[linkMeta[p.pointNumber].to];
+    if (hm) lightStage(hm.stage);
+    tip.hidden = false; placeTip(tip, box, mouse);
+  });
+  el.on("plotly_unhover", () => { tip.hidden = true; lightUp([]); });
+  el.on("plotly_clickannotation", (ev) => { const m = nodeMeta[+ev.annotation.name];
+    if (m && !zoomBlocked(m)) { tip.hidden = true; zoomInto(m); } });
+  bound = true;
+}
+// click a box (or a coloured ribbon -> its group, a grey ribbon -> the box it flows into) to zoom in
+function bindClicks(el) {
+  el.addEventListener("click", (e) => {
+    const nodeEl = e.target.closest(".sankey-node"), linkEl = e.target.closest(".sankey-link");
+    let m = null;
+    if (nodeEl && nodeEl.__data__ && nodeEl.__data__.node) m = nodeMeta[nodeEl.__data__.node.pointNumber];
+    else if (linkEl && linkEl.__data__) { const l = linkMeta[linkEl.__data__.pointNumber]; if (!l) return;
+      m = l.grp != null ? nodeMeta.find(n => n.stage === 0 && n.name === l.grp) : nodeMeta[l.to]; }
+    if (!m || zoomBlocked(m)) return;
+    $("tip").hidden = true; zoomInto(m);
+  });
+}
+function placeTip(tip, box, [x, y]) {
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(0, x + 16 + w > box.clientWidth ? x - w - 16 : x + 16) + "px";
+  tip.style.top = Math.max(0, Math.min(y - h / 2, box.clientHeight - h)) + "px";
+}
+const statRow = (s) => `<div class="tstats">${statsLine(s).map(([v, l]) => `<span><b>${v}</b>${l}</span>`).join("")}</div>`;
+
+function nodeCard(m) {
+  const g = $("sankey")._shape, total = view().n, s = m.stats;
+  const dot = m.stage === 0 ? `<i style="background:${g.color(m.name)}"></i>` : "";
+  const top = ((D.topDx[condKey(m)] || {})[m.name] || []).slice(0, 3);
+  // ontology: the codes behind this box. Chapter -> code ranges; concept -> one ICD-10 and one ICD-9
+  // code that both land here; diagnosis -> its own codes
+  const cc = (D.conceptCodes || {})[m.name], dc = (D.dxCodes || {})[m.name];
+  const both = (c) => c ? [c.icd10 && "ICD-10 " + c.icd10, c.icd9 && "ICD-9 " + c.icd9].filter(Boolean).join(" + ") : "";
+  const chapter = m.stage !== 0 ? "" : ["dx", "dx1"].includes(g.key) ? (D.chapters[m.name] || "")
+    : g.key === "dx2" && cc ? `${both(cc)} → same condition group` : g.key === "dx3" ? both(dc) : "";
+  const inside = m.stage === 0 && m.name === "Other groups" ? g.others : [];
+  const insideList = inside.slice(0, 8).map(([name, n]) => `${name} · ${count(n)}`).join("<br>") + (inside.length > 8 ? `<br>+ ${inside.length - 8} more` : "");
+  return `<div class="tname">${dot}${m.name.trim()}</div>
+    ${chapter ? `<div class="tcode">${chapter}</div>` : ""}
+    <div class="tbig">${count(s.n)} visits</div><div class="tsub">${pct(s.n, total)} of the visits shown</div>
+    ${statRow(s)}
+    ${inside.length ? `<div class="tlist"><b>Smaller groups combined here:</b><br>${insideList}</div>` : ""}
+    ${top.length ? `<div class="tlist">${top.map(d => `${d.t} · ${share(100 * d.share)}`).join("<br>")}</div>` : ""}
+    <div class="thint">${zoomBlocked(m) || "click to zoom in"}</div>`;
+}
+function linkCard(l) {
+  const g = $("sankey")._shape, from = l.a.trim(), to = l.b.trim(), s = l.stats;
+  if (l.grp == null) {
+    const all = linkMeta.filter(x => x.from === l.from && x.to === l.to).reduce((t, x) => t + x.stats.n, 0);
+    return `<div class="tname">${from} → ${to}</div>
+      <div class="tbig">${count(s.n)} visits</div><div class="tsub">${pct(all, nodeMeta[l.from].value)} of ${from} went to ${to}</div>
+      ${statRow(s)}`;
+  }
+  const first = l.s === 0;
+  return `<div class="tname"><i style="background:${g.color(l.grp)}"></i>${l.grp}</div>
+    <div class="tpath">${first ? "" : from + " "}→ ${to}</div>
+    <div class="tbig">${count(s.n)} visits</div><div class="tsub">${pct(s.n, l.groupTotal)} of ${l.grp}${first ? "" : " at " + from} went to ${to}</div>
+    ${statRow(s)}`;
+}
+
+// ---------- side panel ----------
+const DEMO_TABS = [["age", "Age"], ["sex", "Sex"], ["race", "Race / ethnicity"], ["ins", "Insurance"]];
+let demoTab = "age";
+
+function renderDetail() {
+  const el = $("detail"), v = view(), p = v.panel, all = D.base.dx.panel, z = zoomCond();
+  const zoomed = !!z;
+  const hrs = (x) => x == null ? "—" : fmt(x, 1) + " h", days = (x) => x == null ? "—" : fmt(x, 1) + " d";
+  const out = (label, a, b, tip, refTip) => `<div class="out"><span>${label}</span><b>${tipped(a, tip)}</b>${zoomed ? `<i>all ${tipped(b, refTip)}</i>` : ""}</div>`;
+  const outcomes = [
+    out("Admitted", pct(p.adm, p.n), pct(all.adm, all.n), ofTip(p.adm, p.n), ofTip(all.adm, all.n)),
+    out("Reached ICU", pct(p.icu, p.n), pct(all.icu, all.n), ofTip(p.icu, p.n), ofTip(all.icu, all.n)),
+    out("Died in hospital", pct(p.died, p.n), pct(all.died, all.n), ofTip(p.died, p.n), ofTip(all.died, all.n)),
+    out("Time in ED (median)", hrs(p.edMed), hrs(all.edMed),
+      `median of ${count(p.edN)} visits · average ${hrs(p.ed)}`, `median of ${count(all.edN)} visits · average ${hrs(all.ed)}`),
+    out("Hospital stay (median)", days(p.losMed), days(all.losMed),
+      `median of ${count(p.losN)} admitted visits · average ${days(p.los)}`, `median of ${count(all.losN)} admitted visits · average ${days(all.los)}`),
+    out("Average age", fmt(p.age), fmt(all.age), `average over ${count(p.ageN)} visits`, `average over ${count(all.ageN)} visits`),
+  ].join("");
+
+  const rows = p.demo[demoTab] || [];
+  const n = rows.reduce((t, r) => t + (r[1] || 0), 0), max = Math.max(1, ...rows.map(r => r[1] || 0));
+  const last = (r) => /^(Unknown|Other|Not recorded)/.test(r[0]) ? 1 : 0;
+  const ordered = demoTab === "age";
+  const bars = [...rows].sort((a, b) => last(a) - last(b) || (ordered ? a[0].localeCompare(b[0], undefined, { numeric: true }) : (b[1] || 0) - (a[1] || 0)))
+    .map(r => `<div class="bar"><span title="${r[0]}">${r[0]}</span><i><u style="width:${r[1] == null ? 0 : 100 * r[1] / max}%"></u></i><b>${tipped(pct(r[1], n), ofTip(r[1], n))}</b></div>`).join("");
+
+  const top = z ? (D.topDx[z.key] || {})[z.val] : D.topDx.__all__;
+  const showAdm = !(z && ["leave", "hosp", "dis"].includes(z.key));
+  const chips = (name) => { const c = (D.dxCodes || {})[name] || {};
+    return (c.icd10 ? `<a class="code" href="https://www.icd10data.com/search?s=${encodeURIComponent(c.icd10)}" target="_blank" rel="noopener" title="ICD-10-CM">${c.icd10}</a>` : "")
+         + (c.icd9 ? `<span class="code" title="ICD-9-CM">${c.icd9}</span>` : ""); };
+  const dxList = (top || []).slice(0, 4).map(d => `<div class="dx"><span>${d.t} ${chips(d.t)}</span><b>${tipped(share(100 * d.share), ofTip(d.n, p.n))}</b>
+    ${showAdm && d.adm != null ? `<i>${tipped(share(100 * d.adm) + " admitted", ofTip(d.admN, d.n, "admitted"))}</i>` : ""}</div>`).join("");
+
+  el.innerHTML = `<h2>${z ? z.val.trim() : "All visits"}</h2><div class="n">${count(p.n)} visits${zoomed ? ` · ${pct(p.n, all.n)} of all visits` : ""}</div>
+    <h3>What happened${zoomed ? " <em>vs all visits</em>" : ""}</h3><div class="outs${zoomed ? "" : " solo"}">${outcomes}</div>
+    <h3>Demographics</h3>
+    <div class="tabs">${DEMO_TABS.map(([k, label]) => `<button type="button" data-tab="${k}" class="${k === demoTab ? "on" : ""}">${label}</button>`).join("")}</div>
+    <div class="bars">${bars || `<p class="n">No data</p>`}${demoTab === "ins" ? `<p class="note">admitted visits only</p>` : ""}</div>
+    ${dxList ? `<h3>Top ED diagnoses</h3>${dxList}` : ""}
+    ${v.hidden !== 0 ? `<p class="note">${count(v.hidden)} visits in very small pathways are not drawn.</p>` : ""}`;
+}
+</script>
+</body>
+</html>
