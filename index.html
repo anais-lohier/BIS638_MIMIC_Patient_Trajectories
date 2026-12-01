@@ -152,7 +152,7 @@ const GROUP_SOURCE = {   // first column depends on the "by ..." menu
   dx2: null, dx3: null,
   dx:  { tables: ["diagnosis"], src: "ed.diagnosis.icd_code (seq_num = 1)", sql: "LEFT JOIN diagnosis USING (stay_id) · CASE on ICD chapter" },
   mdc: { tables: ["drgcodes"], src: "hosp.drgcodes.drg_code → MDC", sql: "LEFT JOIN drgcodes USING (hadm_id)", note: "exists only for admitted visits" },
-  acu: { tables: ["triage"], src: "ed.triage.acuity (ESI 1–5)", sql: "JOIN triage USING (stay_id)" },
+  acu: { tables: ["triage"], src: "ed.triage.acuity (ESI 1–5)", sql: "LEFT JOIN triage USING (stay_id)" },
   age: { tables: ["patients", "edstays"], src: "patients.anchor_age + years since anchor_year", sql: "JOIN patients USING (subject_id) · EXTRACT(YEAR FROM intime)" },
   sex: { tables: ["patients"], src: "hosp.patients.gender", sql: "JOIN patients USING (subject_id)" },
   race: { tables: ["edstays"], src: "ed.edstays.race → grouped", sql: "CASE WHEN race LIKE 'WHITE%' …" },
@@ -229,9 +229,9 @@ function renderBuilt() {
     <div class="hb-cols">${srcs.map(card).join("")}</div>
     <div class="hb-sec">Across the whole diagram</div>
     <div class="hb-extras">${EXTRAS.map(([t, txt], i) => `<div class="hb-card" data-extra="${i}"><h4>${t}</h4><span class="hb-line">${txt}</span></div>`).join("")}</div>
-    <div class="hb-sec">Data model (ERD) · hover a card above to light up its tables</div>
+    <div class="hb-sec">Data model (ERD)</div>
     ${erdSvg()}
-    <p class="hb-foot">🔑 primary key · ↗ foreign key · each line joins a foreign key to the primary key it points to.
+    <p class="hb-foot">🔑 primary key · ↗ foreign key ·
       MIMIC-IV is normalized (each fact is stored once, in one table); our query joins the tables back into one row per ED visit.</p>`;
   el.querySelector(".hb-x").onclick = () => toggleBuilt(false);
   el.querySelectorAll(".hb-card").forEach(c => c.onmouseenter = () => {
