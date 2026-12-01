@@ -84,7 +84,6 @@ button:hover, select:hover { border-color: var(--ink-2); }
 #detail .n { color: var(--muted); margin: 1px 0 10px; }
 #detail h3 { font-size: 11px; font-weight: 500; color: var(--muted); margin: 12px 0 4px;
   border-top: 1px solid var(--line); padding-top: 10px; }
-#detail h3:first-of-type { border-top: none; padding-top: 0; }
 #detail h3 em { font-style: normal; color: var(--muted); font-weight: 400; }
 .note { font-size: 10px; color: var(--muted); margin: 4px 0 0; }
 
@@ -130,3 +129,10 @@ a.code:hover { border-color: var(--ink-2); }
 .tlist { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink-2); }
 .tlist b { color: var(--ink); font-weight: 600; }
 .thint { margin-top: 6px; color: var(--muted); font-size: 10px; }
+
+/* dropdowns: our own arrow, placed a bit in from the rounded edge */
+select {
+  appearance: none; -webkit-appearance: none;
+  padding-right: 30px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23898781' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 13px center / 10px 6px;
+}

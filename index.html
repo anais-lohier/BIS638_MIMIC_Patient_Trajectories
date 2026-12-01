@@ -26,7 +26,7 @@
 
   <div class="filters" id="filters">
     <select id="groupBy" class="on" title="Colour by">
-      <option value="dx1">by diagnosis (click a box to drill down)</option>
+      <option value="dx1">by diagnosis</option>
       <option value="dx2" hidden>by clinical concept</option>
       <option value="dx3" hidden>by diagnosis</option>
       <option value="dx">by diagnosis group</option>
@@ -43,6 +43,8 @@
       <option value="3">top 3</option>
       <option value="5">top 5</option>
       <option value="8" selected>top 8</option>
+      <option value="12">top 12</option>
+      <option value="15">top 15</option>
     </select>
     <button id="howBuilt" type="button" class="hb-btn" title="Tables, keys and SQL behind this diagram">🛠 How it's built</button>
   </div>
@@ -64,8 +66,8 @@
   /* "How it's built" pop-up. All classes start with hb- so they never clash with style.css,
      and the panel is position:fixed, so it sits above the page instead of inside its layout. */
   .hb-btn { font: inherit; font-size: 12px; font-weight: 600; padding: 5px 14px; border: 0; border-radius: 14px;
-            background: #4f46e5; color: #fff; cursor: pointer; white-space: nowrap; box-shadow: 0 1px 3px #4f46e555; }
-  .hb-btn:hover { background: #4338ca; }
+            background: var(--ink-2); color: var(--page); cursor: pointer; white-space: nowrap; box-shadow: 0 1px 3px #0003; }
+  .hb-btn:hover { background: var(--ink); }
   #hbBackdrop { position: fixed; inset: 0; background: #0005; z-index: 999; }
   #built { position: fixed; top: 4vh; left: 50%; transform: translateX(-50%); width: min(1150px, 94vw); max-height: 92vh;
            overflow: auto; z-index: 1000; background: var(--page, #fff); border-radius: 12px; box-shadow: 0 12px 40px #0004;
@@ -97,8 +99,9 @@
   #built .hb-foot { margin: 8px 0 0; color: var(--muted, #888); font-size: 11.5px; }
   /* exact numbers on hover (side panel and KPIs) */
   [data-tip] { position: relative; cursor: help; text-decoration: underline dotted #0004; text-underline-offset: 3px; }
-  [data-tip]:hover::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 50;
-    white-space: nowrap; font: 12px/1.3 system-ui, -apple-system, sans-serif; font-weight: 500; font-style: normal;
+    [data-tip]:hover::after { content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 4px); z-index: 50;
+    width: max-content; max-width: 210px; white-space: normal; text-align: left;   /* wraps instead of running off the panel */
+    font: 12px/1.3 system-ui, -apple-system, sans-serif; font-weight: 500; font-style: normal;
     color: #fff; background: #222; padding: 4px 8px; border-radius: 5px; pointer-events: none; }
 </style>
 <script>
@@ -112,7 +115,11 @@ const STAGES = ["group", "leave", "hosp", "dis"];
 const HEADERS = ["", "Left the ED", "In the hospital", "Discharged to"];
 const ORDERED = new Set(["acu", "age", "freq"]);           // keep natural order (ESI 1 -> 5, youngest -> oldest)
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const PALETTE = () => [1, 2, 3, 4, 5, 6, 7, 8].map(k => css("--c" + k));
+// 8 distinct colours; groups 9-15 reuse them as lighter tints (every box is labelled, so colour isn't the only cue)
+const mixHex = (a, b, t) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.substr(i, 2), 16) * (1 - t) + parseInt(b.substr(i, 2), 16) * t)
+  .toString(16).padStart(2, "0")).join("");
+const PALETTE = () => { const base = [1, 2, 3, 4, 5, 6, 7, 8].map(k => css("--c" + k));
+  return [...base, ...base.slice(0, 7).map(c => mixHex(c, css("--page"), 0.5))]; };
 const $ = (id) => document.getElementById(id);
 
 // data.json holds pre-built views; every number in it covers at least 11 visits (or is null = "<11").
@@ -261,8 +268,7 @@ fetch("data.json").then(r => {
     const t = e.target.closest("[data-tab]"); if (t) { demoTab = t.dataset.tab; renderDetail(); }
   });
   $("foot").textContent = `Hover a box or ribbon for numbers · click to zoom in · ribbon width = number of visits · ` +
-    `every number covers at least ${M} visits; smaller groups are combined into "Other".` +
-    (D.ontology ? ` · Diagnoses: ICD-9 and ICD-10 codes are sorted into the same condition groups (ontology.py).` : "");
+    `every number covers at least ${M} visits and is rounded to the nearest 5; smaller groups are combined into "Other".`;
   if (D.synthetic) document.querySelector(".subtitle").insertAdjacentHTML("beforeend",
     ` <span style="margin-left:8px;padding:1px 6px;border-radius:4px;background:#fde68a;color:#78350f;font-size:11px;font-weight:600">SYNTHETIC DEMO DATA — not MIMIC</span>`);
   render();
@@ -554,7 +560,7 @@ function renderDetail() {
     ${showAdm && d.adm != null ? `<i>${tipped(share(100 * d.adm) + " admitted", ofTip(d.admN, d.n, "admitted"))}</i>` : ""}</div>`).join("");
 
   el.innerHTML = `<h2>${z ? z.val.trim() : "All visits"}</h2><div class="n">${count(p.n)} visits${zoomed ? ` · ${pct(p.n, all.n)} of all visits` : ""}</div>
-    <h3>What happened${zoomed ? " <em>vs all visits</em>" : ""}</h3><div class="outs${zoomed ? "" : " solo"}">${outcomes}</div>
+        <div class="outs${zoomed ? "" : " solo"}">${outcomes}</div>
     <h3>Demographics</h3>
     <div class="tabs">${DEMO_TABS.map(([k, label]) => `<button type="button" data-tab="${k}" class="${k === demoTab ? "on" : ""}">${label}</button>`).join("")}</div>
     <div class="bars">${bars || `<p class="n">No data</p>`}${demoTab === "ins" ? `<p class="note">admitted visits only</p>` : ""}</div>

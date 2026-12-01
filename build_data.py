@@ -22,6 +22,8 @@ at least MIN_CELL (11) visits:
   * Counts of 1-10 are written as null (shown as "<11"). Averages and medians (age,
     hours in the ED, hospital stay) are written only for groups of 11 or more.
   * No identifiers, dates, or per-visit values are written.
+  * Every count is then rounded to the nearest 5 (percentages use the rounded counts), so a
+    hidden "<11" can't be recovered by subtracting the other numbers from a total.
   * The script refuses to write the file if any count between 1 and 10 slips through.
 Still keep data/ and data.json out of git (see .gitignore).
 """
@@ -37,7 +39,8 @@ from ontology import SYMPTOMS, category_of   # diagnosis ontology (no patient da
 
 MIN_CELL = 11    # hide/merge anything describing 1-10 visits
 ZOOM_MIN = 100   # only build zoomed views for boxes of at least this many visits
-TOP_N = 8        # most groups coloured per view; the rest become "Other groups"
+TOP_N = 15       # most groups coloured per view; the rest become "Other groups"
+ROUND_TO = 5     # every count is rounded to the nearest 5, so hidden numbers can't be worked out by subtraction
 TOP_NAMES = 8    # diagnoses kept per condition group at the deepest ontology level
 
 # ---------------------------------------------------------------- labels ---
@@ -179,10 +182,15 @@ def small(n):
     return 0 < n < MIN_CELL
 
 
+def rnd(n):
+    """Round a count to the nearest ROUND_TO (0 stays 0)."""
+    return int(ROUND_TO * round(int(n) / ROUND_TO))
+
+
 def safe_count(n):
-    """1-10 -> None (shown as "<11"); 0 and >= 11 stay as they are."""
+    """1-10 -> None (shown as "<11"); everything else rounded to the nearest 5."""
     n = int(n)
-    return None if small(n) else n
+    return None if small(n) else rnd(n)
 
 
 def safe_num(s, how):
@@ -193,7 +201,7 @@ def safe_num(s, how):
 
 
 def stats(g):
-    return {"n": len(g), "died": safe_count(g["died"].sum()), "age": safe_num(g["age_at_ed"], "mean"),
+    return {"n": rnd(len(g)), "died": safe_count(g["died"].sum()), "age": safe_num(g["age_at_ed"], "mean"),
             "ed": safe_num(g["ed_los_hours"], "mean"), "edMed": safe_num(g["ed_los_hours"], "median"),
             "los": safe_num(g["hosp_los_days"], "mean"), "losMed": safe_num(g["hosp_los_days"], "median")}
 
@@ -247,7 +255,7 @@ def build_view(v: pd.DataFrame, gkey: str) -> dict:
 
     adm = v[v["admitted"] & ~v["insurance"].str.startswith("Not recorded")]
     panel = {
-        "n": len(v), "adm": safe_count(v["admitted"].sum()), "icu": safe_count(v["icu"].sum()),
+        "n": rnd(len(v)), "adm": safe_count(v["admitted"].sum()), "icu": safe_count(v["icu"].sum()),
         "died": safe_count(v["died"].sum()), "age": safe_num(v["age_at_ed"], "mean"),
         "ed": safe_num(v["ed_los_hours"], "mean"), "edMed": safe_num(v["ed_los_hours"], "median"),
         "edN": safe_count(v["ed_los_hours"].notna().sum()),
@@ -256,7 +264,7 @@ def build_view(v: pd.DataFrame, gkey: str) -> dict:
         "demo": {"age": counts_list(v["age_group"]), "sex": counts_list(v["sex"]),
                  "race": counts_list(v["race_group"]), "ins": counts_list(adm["insurance"])},
     }
-    return {"n": len(v), "hidden": safe_count(hidden), "nodes": nodes, "links": links, "others": others, "panel": panel}
+    return {"n": rnd(len(v)), "hidden": safe_count(hidden), "nodes": nodes, "links": links, "others": others, "panel": panel}
 
 
 def zoomable(v: pd.DataFrame) -> bool:
@@ -302,11 +310,12 @@ def build(df: pd.DataFrame) -> dict:
         g = small_df.groupby([col, "dx_name"]).agg(n=("admitted", "size"), adm=("admitted", "sum")).reset_index()
         totals = small_df.groupby(col).size()
         g = g[g["n"] >= MIN_CELL].copy()
-        g["share"] = (g["n"] / g[col].map(totals)).round(3)
+        g["nR"] = g["n"].map(rnd)                                    # shares come from rounded counts
+        g["share"] = (g["nR"] / g[col].map(totals).map(rnd)).round(3)
         g = g.sort_values("share", ascending=False).groupby(col).head(5)
-        return {v: [{"t": r.dx_name, "share": r.share, "n": int(r.n),
-                     "adm": round(r.adm / r.n, 3) if r.adm >= MIN_CELL else None,
-                     "admN": int(r.adm) if r.adm >= MIN_CELL else None}
+        return {v: [{"t": r.dx_name, "share": r.share, "n": int(r.nR),
+                     "adm": round(rnd(r.adm) / r.nR, 3) if r.adm >= MIN_CELL else None,
+                     "admN": rnd(r.adm) if r.adm >= MIN_CELL else None}
                     for r in rows.itertuples()] for v, rows in g.groupby(col) if v != ""}
 
     out["topDx"] = {"__all__": top_titles("all").get("__all__", [])}
@@ -330,7 +339,7 @@ def build(df: pd.DataFrame) -> dict:
     out["chapters"] = chapters
     named = ~df["dx_concept"].str.startswith(("Other", "Unknown"))
     out["ontology"] = {"mapped": round(float(named.mean()), 3),
-                       "icd9": int((df["ed_icd_version"] == 9).sum()), "icd10": int((df["ed_icd_version"] == 10).sum())}
+                       "icd9": rnd((df["ed_icd_version"] == 9).sum()), "icd10": rnd((df["ed_icd_version"] == 10).sum())}
     report_unmapped(df)
     out["synthetic"] = bool("is_synthetic" in df and df["is_synthetic"].eq(1).all())
     return out
@@ -360,17 +369,17 @@ def check_privacy(out: dict):
     def walk(x, where):
         if isinstance(x, dict):
             for k, v in x.items():
-                if k in ("n", "died", "adm", "icu", "edN", "losN", "ageN", "hidden", "admN") and isinstance(v, int) and small(v):
+                if k in ("n", "died", "adm", "icu", "edN", "losN", "ageN", "hidden", "admN") and isinstance(v, int) and (0 < v < 10 or v % ROUND_TO):
                     bad.append(f"{where}.{k}={v}")
                 walk(v, f"{where}.{k}")
         elif isinstance(x, list):
             for i, v in enumerate(x):
-                if isinstance(v, list) and len(v) == 2 and isinstance(v[1], int) and small(v[1]):
+                if isinstance(v, list) and len(v) == 2 and isinstance(v[1], int) and (0 < v[1] < 10 or v[1] % ROUND_TO):
                     bad.append(f"{where}[{i}]={v}")
                 walk(v, f"{where}[{i}]")
     walk({"base": out["base"], "zoom": out["zoom"], "topDx": out["topDx"]}, "data")
     if bad:
-        raise SystemExit(f"privacy check failed: {len(bad)} small counts, e.g. {bad[:3]}")
+        raise SystemExit(f"privacy check failed: {len(bad)} small or unrounded counts, e.g. {bad[:3]}")
 
 
 def main():
@@ -385,7 +394,7 @@ def main():
     hidden = out["base"]["dx"]["hidden"]
     hidden = "fewer than 11" if hidden is None else f"{hidden:,}"
     print(f"wrote {args.out} — {out['base']['dx']['n']:,} visits, {len(out['zoom']):,} zoomed views, "
-          f"{args.out.stat().st_size / 1e6:.1f} MB · every number covers >= {MIN_CELL} visits "
+          f"{args.out.stat().st_size / 1e6:.1f} MB · every number covers >= {MIN_CELL} visits, rounded to {ROUND_TO} "
           f"({hidden} visits in very small pathways not drawn)")
 
 
