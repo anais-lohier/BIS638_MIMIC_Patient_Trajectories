@@ -39,7 +39,7 @@ main {
 }
 
 /* top bar: title + numbers */
-.top { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; }
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; flex-wrap: wrap; }
 h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
 .subtitle { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
 .kpis { display: flex; gap: 24px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
@@ -77,7 +77,7 @@ button:hover, select:hover { border-color: var(--ink-2); }
 .crumbs b { color: var(--ink); font-weight: 600; }
 
 .empty { color: var(--muted); padding: 40px; text-align: center; }
-.foot { color: var(--muted); font-size: 11px; margin: 6px 0 0; }
+.foot { color: var(--muted); font-size: 11px; line-height: 1.45; margin: 4px 0 0; max-width: 620px; }
 
 /* ---------- side panel ---------- */
 #detail h2 { font-size: 15px; font-weight: 600; margin: 0; }
