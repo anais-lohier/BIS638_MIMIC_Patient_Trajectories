@@ -1,4 +1,6 @@
+# visit-level data never goes in the repo
 data/
-data.json
 *.csv
 *.xlsx
+# data.json is allowed: build_data.py only writes counts of 11+ visits, rounded to 5,
+# and stops if check_privacy() finds anything smaller. Only commit a data.json made by this version.
