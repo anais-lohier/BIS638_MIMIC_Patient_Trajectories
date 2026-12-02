@@ -525,6 +525,9 @@ function linkCard(l) {
 }
 
 // ---------- side panel ----------
+// long race labels shortened for the narrow panel (full name on hover)
+const short = (s) => /^American Indian/i.test(s) ? "Am. Indian / Alaska Native"
+  : /^Native Hawaiian/i.test(s) ? "Native Hawaiian / Pac. Isl." : s;
 const DEMO_TABS = [["age", "Age"], ["sex", "Sex"], ["race", "Race / ethnicity"], ["ins", "Insurance"]];
 let demoTab = "age";
 
@@ -549,14 +552,14 @@ function renderDetail() {
   const last = (r) => /^(Unknown|Other|Not recorded)/.test(r[0]) ? 1 : 0;
   const ordered = demoTab === "age";
   const bars = [...rows].sort((a, b) => last(a) - last(b) || (ordered ? a[0].localeCompare(b[0], undefined, { numeric: true }) : (b[1] || 0) - (a[1] || 0)))
-    .map(r => `<div class="bar"><span title="${r[0]}">${r[0]}</span><i><u style="width:${r[1] == null ? 0 : 100 * r[1] / max}%"></u></i><b>${tipped(pct(r[1], n), ofTip(r[1], n))}</b></div>`).join("");
+    .map(r => `<div class="bar"><span title="${r[0]}">${short(r[0])}</span><i><u style="width:${r[1] == null ? 0 : 100 * r[1] / max}%"></u></i><b>${tipped(pct(r[1], n), ofTip(r[1], n))}</b></div>`).join("");
 
   const top = z ? (D.topDx[z.key] || {})[z.val] : D.topDx.__all__;
   const showAdm = !(z && ["leave", "hosp", "dis"].includes(z.key));
   const chips = (name) => { const c = (D.dxCodes || {})[name] || {};
     return (c.icd10 ? `<a class="code" href="https://www.icd10data.com/search?s=${encodeURIComponent(c.icd10)}" target="_blank" rel="noopener" title="ICD-10-CM">${c.icd10}</a>` : "")
          + (c.icd9 ? `<span class="code" title="ICD-9-CM">${c.icd9}</span>` : ""); };
-  const dxList = (top || []).slice(0, 4).map(d => `<div class="dx"><span>${d.t} ${chips(d.t)}</span><b>${tipped(share(100 * d.share), ofTip(d.n, p.n))}</b>
+  const dxList = (top || []).slice(0, 3).map(d => `<div class="dx"><span>${d.t} ${chips(d.t)}</span><b>${tipped(share(100 * d.share), ofTip(d.n, p.n))}</b>
     ${showAdm && d.adm != null ? `<i>${tipped(share(100 * d.adm) + " admitted", ofTip(d.admN, d.n, "admitted"))}</i>` : ""}</div>`).join("");
 
   el.innerHTML = `<h2>${z ? z.val.trim() : "All visits"}</h2><div class="n">${count(p.n)} visits${zoomed ? ` · ${pct(p.n, all.n)} of all visits` : ""}</div>
