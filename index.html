@@ -48,6 +48,7 @@
       <option value="15">top 15</option>
     </select>
     <button id="howBuilt" type="button" class="hb-btn" title="Tables, keys and SQL behind this diagram">🛠 How it's built</button>
+    <span class="hint">Hover for numbers · click to zoom in · ribbon width = visits</span>
   </div>
 
   <div class="layout">
@@ -267,8 +268,7 @@ fetch("data.json").then(r => {
   $("detail").addEventListener("click", (e) => {           // demographics tabs
     const t = e.target.closest("[data-tab]"); if (t) { demoTab = t.dataset.tab; renderDetail(); }
   });
-  $("foot").textContent = `Hover a box or ribbon for numbers · click to zoom in · ribbon width = number of visits · ` +
-    `every number covers at least ${M} visits and is rounded to the nearest 5; smaller groups are combined into "Other".`;
+  $("foot").textContent = `Every number covers at least ${M} visits and is rounded to the nearest 5; smaller groups are combined into "Other".`;
   if (D.synthetic) document.querySelector(".subtitle").insertAdjacentHTML("beforeend",
     ` <span style="margin-left:8px;padding:1px 6px;border-radius:4px;background:#fde68a;color:#78350f;font-size:11px;font-weight:600">SYNTHETIC DEMO DATA — not MIMIC</span>`);
   render();
