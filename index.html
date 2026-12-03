@@ -266,6 +266,7 @@ fetch("data.json").then(r => {
   bindClicks($("sankey"));
   $("detail").addEventListener("click", (e) => {           // demographics tabs
     const t = e.target.closest("[data-tab]"); if (t) { demoTab = t.dataset.tab; renderDetail(); }
+    if (e.target.closest("#adjBtn")) { ageAdj = !ageAdj; renderDetail(); }
   });
   $("foot").textContent = `Every number covers at least ${M} visits and is rounded to the nearest 5; smaller groups are combined into "Other".`;
   if (D.synthetic) document.querySelector(".subtitle").insertAdjacentHTML("beforeend",
@@ -528,17 +529,22 @@ function linkCard(l) {
 const short = (s) => /^American Indian/i.test(s) ? "Am. Indian / Alaska Native"
   : /^Native Hawaiian/i.test(s) ? "Native Hawaiian / Pac. Isl." : s;
 const DEMO_TABS = [["age", "Age"], ["sex", "Sex"], ["race", "Race / ethnicity"], ["ins", "Insurance"]];
-let demoTab = "age";
+let demoTab = "age", ageAdj = false;
 
 function renderDetail() {
   const el = $("detail"), v = view(), p = v.panel, all = D.base.dx.panel, z = zoomCond();
   const zoomed = !!z;
   const hrs = (x) => x == null ? "—" : fmt(x, 1) + " h", days = (x) => x == null ? "—" : fmt(x, 1) + " d";
+  // age adjustment: only offered when zoomed (comparing a group to all visits), never inside an age group
+  const canAdj = zoomed && !!p.adj && z.key !== "age";
+  const adjOn = ageAdj && canAdj;
+  const adjTip = "age-adjusted: the rate if this group had the same age mix as all visits (<45, 45-64, 65+)";
+  const rate = (label, k) => adjOn
+    ? out(label, p.adj[k] == null ? `<${M}` : share(100 * p.adj[k]), pct(all[k], all.n), adjTip, ofTip(all[k], all.n))
+    : out(label, pct(p[k], p.n), pct(all[k], all.n), ofTip(p[k], p.n), ofTip(all[k], all.n));
   const out = (label, a, b, tip, refTip) => `<div class="out"><span>${label}</span><b>${tipped(a, tip)}</b>${zoomed ? `<i>all ${tipped(b, refTip)}</i>` : ""}</div>`;
   const outcomes = [
-    out("Admitted", pct(p.adm, p.n), pct(all.adm, all.n), ofTip(p.adm, p.n), ofTip(all.adm, all.n)),
-    out("Reached ICU", pct(p.icu, p.n), pct(all.icu, all.n), ofTip(p.icu, p.n), ofTip(all.icu, all.n)),
-    out("Died in hospital", pct(p.died, p.n), pct(all.died, all.n), ofTip(p.died, p.n), ofTip(all.died, all.n)),
+    rate("Admitted", "adm"), rate("Reached ICU", "icu"), rate("Died in hospital", "died"),
     out("Time in ED (median)", hrs(p.edMed), hrs(all.edMed),
       `median of ${count(p.edN)} visits · average ${hrs(p.ed)}`, `median of ${count(all.edN)} visits · average ${hrs(all.ed)}`),
     out("Hospital stay (median)", days(p.losMed), days(all.losMed),
@@ -561,7 +567,7 @@ function renderDetail() {
   const dxList = (top || []).slice(0, 3).map(d => `<div class="dx"><span>${d.t} ${chips(d.t)}</span><b>${tipped(share(100 * d.share), ofTip(d.n, p.n))}</b>
     ${showAdm && d.adm != null ? `<i>${tipped(share(100 * d.adm) + " admitted", ofTip(d.admN, d.n, "admitted"))}</i>` : ""}</div>`).join("");
 
-  el.innerHTML = `<h2>${z ? z.val.trim() : "All visits"}</h2><div class="n">${count(p.n)} visits${zoomed ? ` · ${pct(p.n, all.n)} of all visits` : ""}</div>
+  el.innerHTML = `<h2>${z ? z.val.trim() : "All visits"}</h2><div class="n">${count(p.n)} visits${zoomed ? ` · ${pct(p.n, all.n)} of all visits` : ""}${canAdj ? ` <button type="button" id="adjBtn" class="adj${adjOn ? " on" : ""}" title="${adjTip}">age-adjusted</button>` : ""}</div>
     <div class="outs${zoomed ? "" : " solo"}">${outcomes}</div>
     <h3>Demographics</h3>
     <div class="tabs">${DEMO_TABS.map(([k, label]) => `<button type="button" data-tab="${k}" class="${k === demoTab ? "on" : ""}">${label}</button>`).join("")}</div>

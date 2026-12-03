@@ -24,6 +24,8 @@ at least MIN_CELL (11) visits:
   * No identifiers, dates, or per-visit values are written.
   * Every count is then rounded to the nearest 5 (percentages use the rounded counts), so a
     hidden "<11" can't be recovered by subtracting the other numbers from a total.
+  * Age-adjusted rates (direct standardization to all visits, 3 age bands) are written only
+    when every band in that group has at least 11 visits.
   * The script refuses to write the file if any count between 1 and 10 slips through.
 Still keep data/ and data.json out of git (see .gitignore).
 """
@@ -42,6 +44,8 @@ ZOOM_MIN = 100   # only build zoomed views for boxes of at least this many visit
 TOP_N = 15       # most groups coloured per view; the rest become "Other groups"
 ROUND_TO = 5     # every count is rounded to the nearest 5, so hidden numbers can't be worked out by subtraction
 TOP_NAMES = 8    # diagnoses kept per condition group at the deepest ontology level
+ADJ_BANDS = [(0, 45, "<45"), (45, 65, "45-64"), (65, 200, "65+")]   # broad age bands for age adjustment
+STD_WEIGHTS = {}   # share of ALL visits in each band (the standard population), set in build()
 
 # ---------------------------------------------------------------- labels ---
 
@@ -171,6 +175,10 @@ def prepare(df: pd.DataFrame) -> pd.DataFrame:
     df["dis"] = df["final_outcome"].map(DISCHARGE).fillna("Other ").where(df["admitted"], "")
     df["icu"] = ~df["hosp"].isin(["", "Ward"])
     df["died"] = df["hospital_expire_flag"].eq(1)
+    age = pd.to_numeric(df["age_at_ed"], errors="coerce")
+    df["adj_band"] = None
+    for lo, hi, name in ADJ_BANDS:
+        df.loc[(age >= lo) & (age < hi), "adj_band"] = name
     for col in list(GROUP_KEYS.values()) + list(STAGE_KEYS.values()):
         df[col] = df[col].astype(str)
     return df
@@ -208,6 +216,24 @@ def stats(g):
 
 def counts_list(series):
     return [[k, safe_count(v)] for k, v in series.value_counts().items()]
+
+
+def age_adjusted(v):
+    """Direct age standardization: the rate this group would have if its visits had the same
+    age mix as ALL visits (3 broad bands). Returned only when every band has >= 11 visits in
+    this group, so no rate rests on a tiny stratum; otherwise None. A rate whose event count
+    is 1-10 is left out too, exactly like the plain count."""
+    sizes = v["adj_band"].value_counts()
+    if any(sizes.get(band, 0) < MIN_CELL for band in STD_WEIGHTS):
+        return None
+    out = {}
+    for flag in ("admitted", "icu", "died"):
+        if small(v[flag].sum()):          # same rule as the plain count: 1-10 events -> not shown
+            out[flag] = None
+            continue
+        rate = v.groupby("adj_band")[flag].mean()
+        out[flag] = round(float(sum(w * rate[band] for band, w in STD_WEIGHTS.items())), 3)
+    return {"adm": out["admitted"], "icu": out["icu"], "died": out["died"]}
 
 
 # --------------------------------------------------------------- views ---
@@ -261,6 +287,7 @@ def build_view(v: pd.DataFrame, gkey: str) -> dict:
         "edN": safe_count(v["ed_los_hours"].notna().sum()),
         "los": safe_num(v["hosp_los_days"], "mean"), "losMed": safe_num(v["hosp_los_days"], "median"),
         "losN": safe_count(v["hosp_los_days"].notna().sum()), "ageN": safe_count(v["age_at_ed"].notna().sum()),
+        "adj": age_adjusted(v),
         "demo": {"age": counts_list(v["age_group"]), "sex": counts_list(v["sex"]),
                  "race": counts_list(v["race_group"]), "ins": counts_list(adm["insurance"])},
     }
@@ -284,6 +311,9 @@ def colourings_for(ckey):
 
 def build(df: pd.DataFrame) -> dict:
     df = prepare(df)
+    bands = df["adj_band"].dropna()
+    STD_WEIGHTS.clear()
+    STD_WEIGHTS.update({name: float((bands == name).mean()) for _, _, name in ADJ_BANDS})
     out = {"minCell": MIN_CELL, "zoomMin": ZOOM_MIN, "base": {}, "zoom": {}, "zoomable": {}}
     for gkey in STANDARD + ["dx1"]:
         out["base"][gkey] = build_view(df, gkey)
