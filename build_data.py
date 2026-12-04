@@ -25,7 +25,9 @@ at least MIN_CELL (11) visits:
   * Every count is then rounded to the nearest 5 (percentages use the rounded counts), so a
     hidden "<11" can't be recovered by subtracting the other numbers from a total.
   * Age-adjusted rates (direct standardization to all visits, 3 age bands) are written only
-    when every band in that group has at least 11 visits.
+    when every band in that group has at least 11 visits, and no band has 1-10 events.
+  * A group that had some of its small pathways moved into "Other groups" is marked "part",
+    so the page can say its paths are incomplete instead of showing a misleading 0%.
   * The script refuses to write the file if any count between 1 and 10 slips through.
 Still keep data/ and data.json out of git (see .gitignore).
 """
@@ -221,14 +223,17 @@ def counts_list(series):
 def age_adjusted(v):
     """Direct age standardization: the rate this group would have if its visits had the same
     age mix as ALL visits (3 broad bands). Returned only when every band has >= 11 visits in
-    this group, so no rate rests on a tiny stratum; otherwise None. A rate whose event count
-    is 1-10 is left out too, exactly like the plain count."""
+    this group, so no rate rests on a tiny stratum; otherwise None. A rate is also left out
+    when its total events, or the events in any one band, are 1-10, so a small count can't be
+    worked back out of the rate and the band sizes."""
     sizes = v["adj_band"].value_counts()
     if any(sizes.get(band, 0) < MIN_CELL for band in STD_WEIGHTS):
         return None
     out = {}
     for flag in ("admitted", "icu", "died"):
-        if small(v[flag].sum()):          # same rule as the plain count: 1-10 events -> not shown
+        band_events = v.groupby("adj_band")[flag].sum()
+        # same rule as the plain count, applied to the total and to each age band
+        if small(v[flag].sum()) or any(small(band_events.get(band, 0)) for band in STD_WEIGHTS):
             out[flag] = None
             continue
         rate = v.groupby("adj_band")[flag].mean()
@@ -266,10 +271,18 @@ def build_view(v: pd.DataFrame, gkey: str) -> dict:
     gcol = GROUP_KEYS[gkey]
     kept, hidden = safe_rows(v, gcol)
 
+    # groups that lost some visits to "Other groups" or to pathways not drawn (yes/no only, no count)
+    total = v[gcol].value_counts()
+    own = kept.loc[kept["grp"] != "Other groups", "grp"].value_counts()
+    partial = {g for g in own.index if own[g] < total.get(g, 0)}
+
     nodes = []
     for s, col in enumerate(PATH):
         for name, g in kept[kept[col] != ""].groupby(col):
-            nodes.append({"s": s, "name": name, **stats(g)})
+            node = {"s": s, "name": name, **stats(g)}
+            if s == 0 and name in partial:
+                node["part"] = True
+            nodes.append(node)
     links = []
     for s in range(3):
         a, b = PATH[s], PATH[s + 1]
