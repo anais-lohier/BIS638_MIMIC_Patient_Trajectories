@@ -508,7 +508,7 @@ function nodeCard(m) {
     <div class="tbig">${count(s.n)} visits</div><div class="tsub">${pct(s.n, total)} of the visits shown</div>
     ${statRow(s)}
     ${inside.length ? `<div class="tlist"><b>Smaller groups combined here:</b><br>${insideList}</div>` : ""}
-    ${m.part ? `<div class="tlist">* Some of this group's smaller paths are counted in Other groups for privacy, so its paths here are incomplete.</div>` : ""}
+    ${m.part ? `<div class="tlist">* Some of this group's paths are counted in Other groups for privacy, so an outcome can look like 0% here when it isn't.</div>` : ""}
     ${top.length ? `<div class="tlist">${top.map(d => `${d.t} · ${share(100 * d.share)}`).join("<br>")}</div>` : ""}
     <div class="thint">${zoomBlocked(m) || "click to zoom in"}</div>`;
 }
@@ -578,7 +578,7 @@ function renderDetail() {
     <div class="bars">${bars || `<p class="n">No data</p>`}${demoTab === "ins" ? `<p class="note">admitted visits only</p>` : ""}</div>
     ${dxList ? `<h3>Top ED diagnoses</h3>${dxList}` : ""}
     ${v.hidden !== 0 ? `<p class="note">${count(v.hidden)} visits in very small pathways are not drawn.</p>` : ""}
-    ${(($("sankey")._shape || {}).partial || new Set()).size ? `<p class="note">* Some of this group's smaller paths are counted in Other groups for privacy, so its paths here are incomplete.</p>` : ""}`;
+    ${(($("sankey")._shape || {}).partial || new Set()).size ? `<p class="note">* Some of this group's paths are counted in Other groups for privacy, so an outcome can look like 0% here when it isn't.</p>` : ""}`;
 }
 </script>
 </body>
