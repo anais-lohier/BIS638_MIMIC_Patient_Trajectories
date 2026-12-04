@@ -344,12 +344,14 @@ function shapeView(v) {
   const nodeBins = new Map();
   v.nodes.forEach(n => { const name = n.s === 0 ? lab(n.name) : n.name, k = n.s + "|" + name;
     if (!nodeBins.has(k)) nodeBins.set(k, { stage: n.s, name, parts: [] }); nodeBins.get(k).parts.push(n); });
-  const nodes = [...nodeBins.values()].map(b => ({ stage: b.stage, name: b.name, stats: mergeStats(b.parts) }));
+  const nodes = [...nodeBins.values()].map(b => ({ stage: b.stage, name: b.name, stats: mergeStats(b.parts),
+    part: b.name !== "Other groups" && b.parts.some(p => p.part) }));
+  const partial = new Set(nodes.filter(n => n.part).map(n => n.name));   // groups with paths combined for privacy
   const linkBins = new Map();
   v.links.forEach(l => { const grp = lab(l.grp), a = l.s === 0 ? lab(l.a) : l.a, k = [l.s, a, l.b, grp].join("|");
     if (!linkBins.has(k)) linkBins.set(k, { s: l.s, a, b: l.b, grp, parts: [] }); linkBins.get(k).parts.push(l); });
   const links = [...linkBins.values()].map(b => ({ ...b, stats: mergeStats(b.parts) }));
-  return { key, nodes, links, others, color: (g) => color.get(g) || css("--flow") };
+  return { key, nodes, links, others, partial, color: (g) => color.get(g) || css("--flow") };
 }
 
 // ---------- Sankey ----------
@@ -422,7 +424,7 @@ function drawLabels(el, key, v) {
       const toRight = m.stage < 3;
       notes.push({ xref: "paper", yref: "paper", showarrow: false, captureevents: true, name: String(d.pointNumber),
         x: (toRight ? d.x1 + 4 : d.x0 - 4) / size.w, y: 1 - mid / size.h, xanchor: toRight ? "left" : "right", yanchor: "middle",
-        text: `<b>${m.name.trim()}</b>`, font: { size: 11, color: css("--ink") }, bgcolor: css("--page") + "e6", borderpad: 2 });
+        text: `<b>${m.name.trim()}${m.part ? " *" : ""}</b>`, font: { size: 11, color: css("--ink") }, bgcolor: css("--page") + "e6", borderpad: 2 });
     });
   const heads = headerNotes(key).map((n, s) => (s === 1 || s === 2) && colX[s] != null ? { ...n, x: colX[s] / size.w } : n);
   Plotly.relayout(el, { annotations: [...heads, ...timeNotes(colX, size, v.panel), ...notes] });
@@ -506,6 +508,7 @@ function nodeCard(m) {
     <div class="tbig">${count(s.n)} visits</div><div class="tsub">${pct(s.n, total)} of the visits shown</div>
     ${statRow(s)}
     ${inside.length ? `<div class="tlist"><b>Smaller groups combined here:</b><br>${insideList}</div>` : ""}
+    ${m.part ? `<div class="tlist">* Some of this group's smaller paths are counted in Other groups for privacy, so its paths here are incomplete.</div>` : ""}
     ${top.length ? `<div class="tlist">${top.map(d => `${d.t} · ${share(100 * d.share)}`).join("<br>")}</div>` : ""}
     <div class="thint">${zoomBlocked(m) || "click to zoom in"}</div>`;
 }
@@ -521,7 +524,8 @@ function linkCard(l) {
   return `<div class="tname"><i style="background:${g.color(l.grp)}"></i>${l.grp}</div>
     <div class="tpath">${first ? "" : from + " "}→ ${to}</div>
     <div class="tbig">${count(s.n)} visits</div><div class="tsub">${pct(s.n, l.groupTotal)} of ${l.grp}${first ? "" : " at " + from} went to ${to}</div>
-    ${statRow(s)}`;
+    ${statRow(s)}
+    ${g.partial.has(l.grp) ? `<div class="tlist">* this share leaves out paths counted in Other groups for privacy</div>` : ""}`;
 }
 
 // ---------- side panel ----------
@@ -573,7 +577,8 @@ function renderDetail() {
     <div class="tabs">${DEMO_TABS.map(([k, label]) => `<button type="button" data-tab="${k}" class="${k === demoTab ? "on" : ""}">${label}</button>`).join("")}</div>
     <div class="bars">${bars || `<p class="n">No data</p>`}${demoTab === "ins" ? `<p class="note">admitted visits only</p>` : ""}</div>
     ${dxList ? `<h3>Top ED diagnoses</h3>${dxList}` : ""}
-    ${v.hidden !== 0 ? `<p class="note">${count(v.hidden)} visits in very small pathways are not drawn.</p>` : ""}`;
+    ${v.hidden !== 0 ? `<p class="note">${count(v.hidden)} visits in very small pathways are not drawn.</p>` : ""}
+    ${(($("sankey")._shape || {}).partial || new Set()).size ? `<p class="note">* Some of this group's smaller paths are counted in Other groups for privacy, so its paths here are incomplete.</p>` : ""}`;
 }
 </script>
 </body>
