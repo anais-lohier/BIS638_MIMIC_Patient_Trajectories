@@ -26,8 +26,9 @@ at least MIN_CELL (11) visits:
     hidden "<11" can't be recovered by subtracting the other numbers from a total.
   * Age-adjusted rates (direct standardization to all visits, 3 age bands) are written only
     when every band in that group has at least 11 visits, and no band has 1-10 events.
-  * A group that had some of its small pathways moved into "Other groups" is marked "part",
-    so the page can say its paths are incomplete instead of showing a misleading 0%.
+  * A group is marked "part" when privacy merging hides one of its outcomes completely
+    (it had visits that went to the ICU, say, but none are drawn under it), so the page can
+    say so instead of showing a misleading 0%.
   * The script refuses to write the file if any count between 1 and 10 slips through.
 Still keep data/ and data.json out of git (see .gitignore).
 """
@@ -271,10 +272,18 @@ def build_view(v: pd.DataFrame, gkey: str) -> dict:
     gcol = GROUP_KEYS[gkey]
     kept, hidden = safe_rows(v, gcol)
 
-    # groups that lost some visits to "Other groups" or to pathways not drawn (yes/no only, no count)
-    total = v[gcol].value_counts()
-    own = kept.loc[kept["grp"] != "Other groups", "grp"].value_counts()
-    partial = {g for g in own.index if own[g] < total.get(g, 0)}
+    # groups where privacy merging hides an outcome completely: the group has visits with that
+    # outcome (ED exit, ICU, discharge) but none of them are drawn under the group, so it would
+    # read as 0%. Written as yes/no only, never a count.
+    partial = set()
+    for g, drawn in kept[kept["grp"] != "Other groups"].groupby("grp"):
+        orig = v[v[gcol] == g]
+        for col in ("leave", "dis"):
+            had = set(orig.loc[orig[col] != "", col]) - set(drawn.loc[drawn[col] != "", col])
+            if had:
+                partial.add(g)
+        if orig["icu"].any() and not drawn["icu"].any():
+            partial.add(g)
 
     nodes = []
     for s, col in enumerate(PATH):
