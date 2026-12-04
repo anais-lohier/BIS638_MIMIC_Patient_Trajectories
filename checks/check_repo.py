@@ -2,7 +2,9 @@
 Privacy checks for the repo, run by GitHub Actions on every push and pull request.
 
 1. No visit-level files: fails if any .csv, .xlsx or file under data/ is tracked.
-2. data.json (if committed): every count covers 11+ visits and is rounded to 5,
+2. Notebooks: any tracked .ipynb must have no saved outputs (outputs can hold rows) and no
+   password written into the code.
+3. data.json (if committed): every count covers 11+ visits and is rounded to 5,
    and no identifiers or dates appear anywhere in it.
 """
 
@@ -25,6 +27,16 @@ tracked = subprocess.run(["git", "ls-files"], capture_output=True, text=True, ch
 for f in tracked:
     if f.startswith("data/") or f.lower().endswith((".csv", ".xlsx", ".xls")):
         problems.append(f"visit-level file is tracked: {f}")
+
+# notebooks: code only, no saved outputs, no password in the code
+for f in tracked:
+    if f.endswith(".ipynb"):
+        nb = json.loads(Path(f).read_text())
+        if any(c.get("outputs") for c in nb.get("cells", [])):
+            problems.append(f"notebook has saved outputs (clear them before committing): {f}")
+        code = "".join("".join(c.get("source", [])) for c in nb.get("cells", []))
+        if re.search(r"""(password|DB_PASS)\s*=\s*["'][^"']+["']""", code, re.I):
+            problems.append(f"password written into notebook code: {f}")
 
 # data.json, if it is committed
 path = Path("data.json")

@@ -2,14 +2,11 @@
 build_data.py — turns the visit-level data (one row per ED visit) into data.json
 for the dashboard (index.html + style.css). Uses ontology.py for diagnoses.
 
-HOW TO RUN (in the Codespace terminal, from the repo folder):
-    1. Install packages (needed again after every Codespace restart):
-           pip install -r requirements.txt
-    2. Build the data:
-           python build_data.py data/analysis_sample.xlsx
-    3. Start the web server:
-           python -m http.server 8000
-       then open port 8000 from the Ports tab and refresh the page.
+HOW IT RUNS: in Colab, on the full analysis table, so visit-level data never leaves Cloud SQL
+and Colab (see "Rebuilding data.json" in README.md). build(df) takes the table and returns the
+views; check_privacy(out) stops if any small count slipped in. The command line
+(python build_data.py file.csv) still works, but only where visit-level data is allowed to live:
+never in a Codespace or this repo.
 
 PRIVACY — data.json contains only pre-built views, and every number in it describes
 at least MIN_CELL (11) visits:
@@ -30,7 +27,7 @@ at least MIN_CELL (11) visits:
     (it had visits that went to the ICU, say, but none are drawn under it), so the page can
     say so instead of showing a misleading 0%.
   * The script refuses to write the file if any count between 1 and 10 slips through.
-Still keep data/ and data.json out of git (see .gitignore).
+Keep data/ out of git (see .gitignore). data.json can be committed once check_privacy() passes.
 """
 
 import argparse
