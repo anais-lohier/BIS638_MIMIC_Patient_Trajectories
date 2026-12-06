@@ -4,6 +4,8 @@ BIS 638 final project, Team SQLevitating: Caprice Culkin, Caroline Gheen, Bemnet
 
 **Live dashboard:** https://anais-lohier.github.io/BIS638_MIMIC_Patient_Trajectories/
 
+**Presentation:** https://anais-lohier.github.io/BIS638_MIMIC_Patient_Trajectories/presentation/ (open in Chrome, press F for full screen, arrow keys to move; the dashboard slide needs internet)
+
 ## What this is
 
 An interactive Sankey dashboard of all 425,087 emergency department (ED) visits in MIMIC-IV. It follows each visit from the ED diagnosis to where the patient went next (home, observation, hospital ward, ICU) and how the hospital stay ended. You can color the flow by diagnosis, triage acuity, age, sex, race and ethnicity, insurance, arrival mode or number of ED visits, click into any group, and compare age-adjusted rates.
@@ -38,6 +40,7 @@ index.html, style.css        the dashboard page
 data.json                    pre-built views, counts only (built from all 425,087 ED visits)
 build_data.py                analysis table -> data.json, with the privacy rules
 ontology.py                  ICD chapter -> clinical concept -> diagnosis hierarchy
+presentation/index.html      the class presentation, one HTML file
 pipeline/sql_pipeline.ipynb  the SQL pipeline (code only, no outputs, no password)
 checks/check_repo.py         privacy check on the repo and data.json
 checks/check_build.py        test build on made-up data
