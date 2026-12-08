@@ -68,8 +68,7 @@
             background: var(--ink-2); color: var(--page); cursor: pointer; white-space: nowrap; box-shadow: 0 1px 3px #0003; }
   .hb-btn:hover { background: var(--ink); }
   #hbBackdrop { position: fixed; inset: 0; background: #0005; z-index: 999; }
-  #built { position: fixed; top: 4vh; left: 50%; transform: translateX(-50%); width: min(1150px, 94vw); max-height: 92vh;
-           overflow: auto; z-index: 1000; background: var(--page, #fff); border-radius: 12px; box-shadow: 0 12px 40px #0004;
+  #built { position: fixed; top: 3vh; left: 50%; transform: translateX(-50%); width: min(1150px, 94vw); overflow: hidden; z-index: 1000; background: var(--page, #fff); border-radius: 12px; box-shadow: 0 12px 40px #0004;
            padding: 18px 22px 16px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2, #444); box-sizing: border-box; }
   #built[hidden], #hbBackdrop[hidden] { display: none; }
   #built .hb-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
@@ -232,6 +231,7 @@ function renderBuilt() {
     ${erdSvg()}
     <p class="hb-foot">🔑 primary key · ↗ foreign key · each line joins a foreign key to the primary key it points to.
       MIMIC-IV is normalized (each fact is stored once, in one table); our query joins the tables back into one row per ED visit.</p>`;
+  fitBuilt();
   el.querySelector(".hb-x").onclick = () => toggleBuilt(false);
   el.querySelectorAll(".hb-card").forEach(c => c.onmouseenter = () => {
     const t = c.dataset.stage != null ? srcs[+c.dataset.stage].tables : EXTRAS[+c.dataset.extra][2];
@@ -239,6 +239,13 @@ function renderBuilt() {
   });
   el.querySelector(".hb-cols").onmouseleave = el.querySelector(".hb-extras").onmouseleave = () => lightUp([]);
 }
+// shrink the panel so everything shows at once, without scrolling
+function fitBuilt() {
+  const el = $("built"); el.style.zoom = 1;
+  const room = innerHeight * 0.94, need = el.scrollHeight;
+  if (need > room) el.style.zoom = Math.max(0.5, room / need).toFixed(3);
+}
+addEventListener("resize", () => { if (showBuilt) fitBuilt(); });
 function lightUp(tables, cardEl) {
   const el = $("built"); if (!showBuilt) return;
   el.querySelectorAll(".tbl").forEach(g => g.classList.toggle("hb-hot", tables.includes(g.dataset.t)));
@@ -267,6 +274,9 @@ fetch("data.json").then(r => {
     const t = e.target.closest("[data-tab]"); if (t) { demoTab = t.dataset.tab; renderDetail(); }
     if (e.target.closest("#adjBtn")) { ageAdj = !ageAdj; renderDetail(); }
   });
+  const q = new URLSearchParams(location.search);              // e.g. ?group=age&top=12 (used by the presentation)
+  if (q.get("group") && D.base[q.get("group")]) $("groupBy").value = q.get("group");
+  if (q.get("top") && [...$("topN").options].some(o => o.value === q.get("top"))) $("topN").value = q.get("top");
   $("foot").textContent = `Every number covers at least ${M} visits and is rounded to the nearest 5; smaller groups are combined into "Other".`;
   if (D.synthetic) document.querySelector(".subtitle").insertAdjacentHTML("beforeend",
     ` <span style="margin-left:8px;padding:1px 6px;border-radius:4px;background:#fde68a;color:#78350f;font-size:11px;font-weight:600">SYNTHETIC DEMO DATA — not MIMIC</span>`);
