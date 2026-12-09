@@ -246,7 +246,7 @@ function fly(whoStr){
   for(let k=els.length-1;k>=0;k--){const w=els[k].offsetWidth;ends[k]=right-w;right-=w+18;}
   els.forEach((el,k)=>{
     const w=el.offsetWidth,h=el.offsetHeight,xEnd=ends[k],yEnd=6,x0=-w-60,lane=k*70;
-    const plan=pickStunts(big),dur=(big?6200:4400)+plan.length*500,delay=k*900;
+    const plan=pickStunts(big),dur=(big?3200:2400)+plan.length*300,delay=k*450;
     const wins=plan.map((s,j)=>[0.18+j*(0.6/plan.length),0.18+(j+1)*(0.6/plan.length)-0.04]);
     let lx=null,ly=null;const t0=performance.now()+delay;
     el.style.transform=`translate(${x0}px,${yEnd}px)`;
