@@ -101,6 +101,8 @@
     width: max-content; max-width: 210px; white-space: normal; text-align: left;   /* wraps instead of running off the panel */
     font: 12px/1.3 system-ui, -apple-system, sans-serif; font-weight: 500; font-style: normal;
     color: #fff; background: #222; padding: 4px 8px; border-radius: 5px; pointer-events: none; }
+  /* tips on the left side of the panel open to the right so they are not cut off */
+  i[data-tip]:hover::after, i [data-tip]:hover::after { right: auto; left: 0; }
 </style>
 <script>
 // ---------- setup ----------
