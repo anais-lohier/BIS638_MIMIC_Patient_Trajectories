@@ -178,12 +178,15 @@ const ERD = {
   edstays:    { x: 260, y: 34,  mod: "ed",   rows: [["PK", "stay_id"], ["FK", "subject_id"], ["FK", "hadm_id"], ["", "intime · outtime"], ["", "disposition"]] },
   admissions: { x: 530, y: 34,  mod: "hosp", rows: [["PK", "hadm_id"], ["FK", "subject_id"], ["", "admittime · dischtime"], ["", "discharge_location"], ["", "insurance"]] },
   icustays:   { x: 800, y: 34,  mod: "icu",  rows: [["PK", "stay_id"], ["FK", "hadm_id"], ["", "first_careunit"]] },
-  triage:     { x: 130, y: 150, mod: "ed",   rows: [["FK", "stay_id"], ["", "acuity"]] },
-  diagnosis:  { x: 330, y: 150, mod: "ed",   rows: [["FK", "stay_id"], ["", "seq_num · icd_code"], ["", "icd_version"]] },
-  drgcodes:   { x: 560, y: 150, mod: "hosp", rows: [["FK", "hadm_id"], ["", "drg_code"]] },
+  triage:     { x: 60,  y: 150, mod: "ed",   rows: [["FK", "stay_id"], ["", "acuity"]] },
+  diagnosis:  { x: 290, y: 150, mod: "ed",   rows: [["FK", "stay_id"], ["", "seq_num · icd_code"], ["", "icd_version"], ["", "icd_title"]] },
+  drgcodes:   { x: 520, y: 150, mod: "hosp", rows: [["FK", "hadm_id"], ["", "drg_code"]] },
+  diagnoses_icd:   { x: 760, y: 150, mod: "hosp", rows: [["FK", "hadm_id"], ["", "seq_num · icd_code"], ["", "icd_version"]] },
+  d_icd_diagnoses: { x: 760, y: 250, mod: "hosp", rows: [["PK", "icd_code · icd_version"], ["", "long_title"]] },
 };
 const FKS = [["edstays", "patients", "subject_id"], ["admissions", "edstays", "hadm_id"], ["icustays", "admissions", "hadm_id"],
   ["triage", "edstays", "stay_id"], ["diagnosis", "edstays", "stay_id"], ["drgcodes", "admissions", "hadm_id"],
+  ["diagnoses_icd", "admissions", "hadm_id"], ["diagnoses_icd", "d_icd_diagnoses", "icd_code"],
   ["admissions", "patients", "subject_id"]];
 const TW = 190, RH = 14, HH = 18;
 
@@ -208,7 +211,7 @@ function erdSvg() {
       <text class="nm" x="${e.x + 8}" y="${e.y + 13}">${e.mod}.${t}</text>
       ${e.rows.map(([k, c], i) => `<text x="${e.x + 8}" y="${e.y + HH + 12 + i * RH}">${k ? `<tspan font-weight="700">${k === "PK" ? "🔑 " : "↗ "}</tspan>` : "   "}${c}</text>`).join("")}
     </g>`).join("");
-  return `<svg viewBox="0 0 1000 ${150 + 6 * RH}" role="img" aria-label="Entity-relationship diagram of the MIMIC-IV tables used">${lines}${boxes}</svg>`;
+  return `<svg viewBox="0 0 1000 ${Math.max(...Object.keys(ERD).map(t => ERD[t].y + h(t))) + 4}" role="img" aria-label="Entity-relationship diagram of the MIMIC-IV tables used">${lines}${boxes}</svg>`;
 }
 
 let showBuilt = false;
