@@ -86,14 +86,18 @@
   #built code { display: inline; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
                 background: #0000000b; padding: 1px 4px; border-radius: 3px; white-space: normal; word-break: break-word; }
   #built svg { display: block; width: 100%; max-width: 1000px; height: auto; margin: 4px auto 0; }
-  #built svg .tbl rect { fill: var(--page, #fff); stroke: #0003; }
-  #built svg .tbl.hb-hot rect { stroke: var(--c1, #4e79a7); stroke-width: 2; fill: #4e79a714; }
-  #built svg .tbl .hd { fill: #00000010; stroke: none; }
-  #built svg .tbl.hb-hot .hd { fill: #4e79a740; }
-  #built svg text { font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--ink-2, #444); }
-  #built svg text.nm { font-weight: 700; fill: var(--ink, #222); }
-  #built svg .fk { stroke: #0004; fill: none; }
-  #built svg .klabel { fill: var(--muted, #888); font-size: 9.5px; }
+  #built svg text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink-2, #444); }
+  #built svg text.nm { font-size: 12px; font-weight: 600; fill: var(--ink, #222); }
+  #built svg text.nm tspan { font-weight: 400; fill: var(--muted, #888); }
+  #built svg text.pk { font-weight: 600; fill: var(--ink, #222); }
+  #built svg .bg { fill: transparent; transition: fill .15s; }
+  #built svg .tbl.hb-hot .bg { fill: #0000000a; }
+  #built svg .bar { transition: opacity .15s; }
+  #built svg.lit .tbl:not(.hb-hot) { opacity: .35; }
+  #built svg .fk { fill: none; stroke-linecap: round; }
+  #built svg .klabel { fill: var(--muted, #888); font-size: 10px; }
+  #built .hb-key { display: inline-flex; gap: 14px; margin-left: 10px; text-transform: none; letter-spacing: 0; }
+  #built .hb-key i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: -0.5px; }
   #built .hb-foot { margin: 8px 0 0; color: var(--muted, #888); font-size: 11.5px; }
   /* exact numbers on hover (side panel and KPIs) */
   [data-tip] { position: relative; cursor: help; text-decoration: underline dotted #0004; text-underline-offset: 3px; }
@@ -190,28 +194,33 @@ const FKS = [["edstays", "patients", "subject_id"], ["admissions", "edstays", "h
   ["admissions", "patients", "subject_id"]];
 const TW = 190, RH = 14, HH = 18;
 
+const MOD_COLOR = { ed: "--c1", hosp: "--c2", icu: "--c8" };    // same palette as the Sankey
 function erdSvg() {
+  const BW = 10;                                                     // table bar width, like a Sankey node
   const h = (t) => HH + ERD[t].rows.length * RH + 4;
-  const mid = (t) => ({ cx: ERD[t].x + TW / 2, top: ERD[t].y, bot: ERD[t].y + h(t), l: ERD[t].x, r: ERD[t].x + TW, cy: ERD[t].y + HH / 2 + 2 });
-  const lines = FKS.map(([from, to, key]) => {
-    const a = mid(from), b = mid(to);
-    let d, lx, ly;
-    if (from === "admissions" && to === "patients") {          // arc over the top row
-      d = `M${a.cx},${a.top} C${a.cx},${4} ${b.cx},${4} ${b.cx},${b.top}`; lx = (a.cx + b.cx) / 2; ly = 12;
-    } else if (a.top === b.top) {                                  // same row: side to side
-      const [x1, x2] = a.l > b.l ? [a.l, b.r] : [a.r, b.l]; d = `M${x1},${a.cy} L${x2},${b.cy}`; lx = (x1 + x2) / 2; ly = a.cy - 4;
-    } else {                                                       // bottom row up to top row
-      d = `M${a.cx},${a.top} C${a.cx},${a.top - 20} ${b.cx},${b.bot + 20} ${b.cx},${b.bot}`; lx = (a.cx + b.cx) / 2 + 4; ly = (a.top + b.bot) / 2;
+  const col = (t) => css(MOD_COLOR[ERD[t].mod]);
+  const m = (t) => { const e = ERD[t]; return { bx: e.x + BW / 2, top: e.y, bot: e.y + h(t), l: e.x, r: e.x + TW, cy: e.y + h(t) / 2 }; };
+  const ribbons = FKS.map(([from, to, key]) => {
+    const a = m(from), b = m(to);
+    let d, lx, ly, anchor = "middle";
+    if (from === "admissions" && to === "patients") {              // arc over the top row
+      d = `M${a.bx},${a.top} C${a.bx},${4} ${b.bx},${4} ${b.bx},${b.top}`; lx = (a.bx + b.bx) / 2; ly = 12;
+    } else if (a.top === b.top) {                                      // same row: side to side
+      const [x1, x2] = a.l > b.l ? [a.l, b.r - 8] : [a.r - 8, b.l]; d = `M${x1},${a.top + 26} L${x2},${b.top + 26}`; lx = (x1 + x2) / 2; ly = a.top + 20;
+    } else if (b.top > a.top) {                                        // straight down to a lookup table
+      d = `M${a.bx},${a.bot} L${b.bx},${b.top}`; lx = a.bx + 8; ly = (a.bot + b.top) / 2 + 3; anchor = "start";
+    } else {                                                           // bottom row up to top row
+      d = `M${a.bx},${a.top} C${a.bx},${a.top - 24} ${b.bx},${b.bot + 24} ${b.bx},${b.bot}`; lx = a.bx + 8; ly = a.top - 6; anchor = "start";
     }
-    return `<path class="fk" d="${d}"/><text class="klabel" x="${lx}" y="${ly}" text-anchor="middle">${key}</text>`;
+    return `<path class="fk" d="${d}" stroke="${col(from)}66" stroke-width="5"/><text class="klabel" x="${lx}" y="${ly}" text-anchor="${anchor}">${key}</text>`;
   }).join("");
-  const boxes = Object.entries(ERD).map(([t, e]) => `<g class="tbl" data-t="${t}">
-      <rect x="${e.x}" y="${e.y}" width="${TW}" height="${h(t)}" rx="5"/>
-      <rect class="hd" x="${e.x + 1}" y="${e.y + 1}" width="${TW - 2}" height="${HH - 1}" rx="4"/>
-      <text class="nm" x="${e.x + 8}" y="${e.y + 13}">${e.mod}.${t}</text>
-      ${e.rows.map(([k, c], i) => `<text x="${e.x + 8}" y="${e.y + HH + 12 + i * RH}">${k ? `<tspan font-weight="700">${k === "PK" ? "🔑 " : "↗ "}</tspan>` : "   "}${c}</text>`).join("")}
+  const tables = Object.entries(ERD).map(([t, e]) => `<g class="tbl" data-t="${t}">
+      <rect class="bg" x="${e.x - 4}" y="${e.y - 4}" width="${TW + 8}" height="${h(t) + 8}" rx="6"/>
+      <rect class="bar" x="${e.x}" y="${e.y}" width="${BW}" height="${h(t)}" rx="2" fill="${col(t)}"/>
+      <text class="nm" x="${e.x + BW + 8}" y="${e.y + 12}"><tspan>${e.mod}.</tspan>${t}</text>
+      ${e.rows.map(([k, c], i) => `<text class="${k === "PK" ? "pk" : ""}" x="${e.x + BW + 8}" y="${e.y + HH + 11 + i * RH}">${c}${k === "FK" ? ` <tspan fill="${css("--muted")}">→</tspan>` : ""}</text>`).join("")}
     </g>`).join("");
-  return `<svg viewBox="0 0 1000 ${Math.max(...Object.keys(ERD).map(t => ERD[t].y + h(t))) + 4}" role="img" aria-label="Entity-relationship diagram of the MIMIC-IV tables used">${lines}${boxes}</svg>`;
+  return `<svg viewBox="-6 0 1012 ${Math.max(...Object.keys(ERD).map(t => ERD[t].y + h(t))) + 6}" role="img" aria-label="Entity-relationship diagram of the MIMIC-IV tables used">${ribbons}${tables}</svg>`;
 }
 
 let showBuilt = false;
@@ -232,9 +241,9 @@ function renderBuilt() {
     <div class="hb-cols">${srcs.map(card).join("")}</div>
     <div class="hb-sec">Across the whole diagram</div>
     <div class="hb-extras">${EXTRAS.map(([t, txt], i) => `<div class="hb-card" data-extra="${i}"><h4>${t}</h4><span class="hb-line">${txt}</span></div>`).join("")}</div>
-    <div class="hb-sec">Data model (ERD) · hover a card above to light up its tables</div>
+    <div class="hb-sec">Data model (ERD)<span class="hb-key"><span><i style="background:${css("--c1")}"></i>ed</span><span><i style="background:${css("--c2")}"></i>hosp</span><span><i style="background:${css("--c8")}"></i>icu</span></span></div>
     ${erdSvg()}
-    <p class="hb-foot">🔑 primary key · ↗ foreign key · each line joins a foreign key to the primary key it points to.
+    <p class="hb-foot"><b>Bold</b> = primary key · → = foreign key · each ribbon joins a foreign key to the primary key it points to.
       MIMIC-IV is normalized (each fact is stored once, in one table); our query joins the tables back into one row per ED visit.</p>`;
   fitBuilt();
   el.querySelector(".hb-x").onclick = () => toggleBuilt(false);
@@ -254,6 +263,7 @@ addEventListener("resize", () => { if (showBuilt) fitBuilt(); });
 function lightUp(tables, cardEl) {
   const el = $("built"); if (!showBuilt) return;
   el.querySelectorAll(".tbl").forEach(g => g.classList.toggle("hb-hot", tables.includes(g.dataset.t)));
+  el.querySelector("svg")?.classList.toggle("lit", tables.length > 0);
   el.querySelectorAll(".hb-card").forEach(c => c.classList.toggle("hb-hot", c === cardEl));
 }
 function lightStage(stage) {
