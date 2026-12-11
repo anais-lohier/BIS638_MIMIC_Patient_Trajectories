@@ -94,7 +94,8 @@
   #built svg .tbl.hb-hot .bg { stroke: var(--ink-2, #444); }
   #built svg.lit .tbl:not(.hb-hot) { opacity: .35; }
   #built svg .fk { fill: none; stroke-linecap: round; }
-  #built svg .klabel { fill: var(--muted, #888); font-size: 10px; }
+  #built svg .klabel { fill: var(--muted, #888); font-size: 10px; paint-order: stroke; stroke: var(--page, #fff); stroke-width: 4px; stroke-linejoin: round; }
+  #built svg .rule { stroke: var(--line, #ddd); stroke-width: 1; }
   #built .hb-key { display: inline-flex; gap: 14px; margin-left: 10px; text-transform: none; letter-spacing: 0; }
   #built .hb-key i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: -0.5px; }
   #built .hb-foot { margin: 8px 0 0; color: var(--muted, #888); font-size: 11.5px; }
@@ -181,11 +182,11 @@ const ERD = {
   edstays:    { x: 260, y: 34,  mod: "ed",   rows: [["PK", "stay_id"], ["FK", "subject_id"], ["FK", "hadm_id"], ["", "intime · outtime"], ["", "disposition"]] },
   admissions: { x: 530, y: 34,  mod: "hosp", rows: [["PK", "hadm_id"], ["FK", "subject_id"], ["", "admittime · dischtime"], ["", "discharge_location"], ["", "insurance"]] },
   icustays:   { x: 800, y: 34,  mod: "icu",  rows: [["PK", "stay_id"], ["FK", "hadm_id"], ["", "first_careunit"]] },
-  triage:     { x: 60,  y: 150, mod: "ed",   rows: [["FK", "stay_id"], ["", "acuity"]] },
-  diagnosis:  { x: 290, y: 150, mod: "ed",   rows: [["FK", "stay_id"], ["", "seq_num · icd_code"], ["", "icd_version"], ["", "icd_title"]] },
-  drgcodes:   { x: 520, y: 150, mod: "hosp", rows: [["FK", "hadm_id"], ["", "drg_code"]] },
-  diagnoses_icd:   { x: 760, y: 150, mod: "hosp", rows: [["FK", "hadm_id"], ["", "seq_num · icd_code"], ["", "icd_version"]] },
-  d_icd_diagnoses: { x: 760, y: 250, mod: "hosp", rows: [["PK", "icd_code · icd_version"], ["", "long_title"]] },
+  triage:     { x: 60,  y: 175, mod: "ed",   rows: [["FK", "stay_id"], ["", "acuity"]] },
+  diagnosis:  { x: 290, y: 175, mod: "ed",   rows: [["FK", "stay_id"], ["", "seq_num · icd_code"], ["", "icd_version"], ["", "icd_title"]] },
+  drgcodes:   { x: 520, y: 175, mod: "hosp", rows: [["FK", "hadm_id"], ["", "drg_code"]] },
+  diagnoses_icd:   { x: 760, y: 175, mod: "hosp", rows: [["FK", "hadm_id"], ["", "seq_num · icd_code"], ["", "icd_version"]] },
+  d_icd_diagnoses: { x: 760, y: 290, mod: "hosp", rows: [["PK", "icd_code · icd_version"], ["", "long_title"]] },
 };
 const FKS = [["edstays", "patients", "subject_id"], ["admissions", "edstays", "hadm_id"], ["icustays", "admissions", "hadm_id"],
   ["triage", "edstays", "stay_id"], ["diagnosis", "edstays", "stay_id"], ["drgcodes", "admissions", "hadm_id"],
@@ -196,28 +197,29 @@ const TW = 190, RH = 14, HH = 18;
 const MOD_COLOR = { ed: "--c1", hosp: "--c2", icu: "--c8" };    // same palette as the Sankey
 function erdSvg() {
   const BW = 6, PAD = 4;                                             // colored stripe inside each table card
-  const h = (t) => HH + ERD[t].rows.length * RH + 8;
+  const h = (t) => HH + ERD[t].rows.length * RH + 10;
   const col = (t) => css(MOD_COLOR[ERD[t].mod]);
-  const m = (t) => { const e = ERD[t]; return { bx: e.x + PAD + BW / 2, top: e.y, bot: e.y + h(t), l: e.x, r: e.x + TW, cy: e.y + h(t) / 2 }; };
+  const m = (t) => { const e = ERD[t]; return { bx: e.x + TW / 2, top: e.y, bot: e.y + h(t), l: e.x, r: e.x + TW, cy: e.y + h(t) / 2 }; };
   const ribbons = FKS.map(([from, to, key]) => {
     const a = m(from), b = m(to);
     let d, lx, ly, anchor = "middle";
     if (from === "admissions" && to === "patients") {              // arc over the top row
       d = `M${a.bx},${a.top} C${a.bx},${4} ${b.bx},${4} ${b.bx},${b.top}`; lx = (a.bx + b.bx) / 2; ly = 12;
     } else if (a.top === b.top) {                                      // same row: side to side
-      const [x1, x2] = a.l > b.l ? [a.l, b.r] : [a.r, b.l]; d = `M${x1},${a.top + 26} L${x2},${b.top + 26}`; lx = (x1 + x2) / 2; ly = a.top + 20;
+      const [x1, x2] = a.l > b.l ? [a.l, b.r] : [a.r, b.l]; d = `M${x1},${a.top + 16} L${x2},${b.top + 16}`; lx = (x1 + x2) / 2; ly = a.top + 10;
     } else if (b.top > a.top) {                                        // straight down to a lookup table
-      d = `M${a.bx},${a.bot} L${b.bx},${b.top}`; lx = a.bx + 8; ly = (a.bot + b.top) / 2 + 3; anchor = "start";
+      d = `M${a.bx},${a.bot} L${b.bx},${b.top}`; lx = a.bx + 6; ly = (a.bot + b.top) / 2 + 3; anchor = "start";
     } else {                                                           // bottom row up to top row
-      d = `M${a.bx},${a.top} C${a.bx},${a.top - 24} ${b.bx},${b.bot + 24} ${b.bx},${b.bot}`; lx = a.bx + 8; ly = a.top - 6; anchor = "start";
+      d = `M${a.bx},${a.top} C${a.bx},${a.top - 26} ${b.bx},${b.bot + 26} ${b.bx},${b.bot}`; lx = a.bx; ly = a.top - 8;
     }
-    return `<path class="fk" d="${d}" stroke="${col(from)}66" stroke-width="5"/><text class="klabel" x="${lx}" y="${ly}" text-anchor="${anchor}">${key}</text>`;
+    return `<path class="fk" d="${d}" stroke="${col(from)}99" stroke-width="2.5"/><text class="klabel" x="${lx}" y="${ly}" text-anchor="${anchor}">${key}</text>`;
   }).join("");
   const tables = Object.entries(ERD).map(([t, e]) => `<g class="tbl" data-t="${t}">
       <rect class="bg" x="${e.x}" y="${e.y}" width="${TW}" height="${h(t)}" rx="6"/>
       <rect class="bar" x="${e.x + PAD}" y="${e.y + PAD}" width="${BW}" height="${h(t) - 2 * PAD}" rx="3" fill="${col(t)}"/>
+      <line class="rule" x1="${e.x + PAD + BW + 8}" x2="${e.x + TW - 8}" y1="${e.y + HH + 3}" y2="${e.y + HH + 3}"/>
       <text class="nm" x="${e.x + PAD + BW + 8}" y="${e.y + 15}"><tspan>${e.mod}.</tspan>${t}</text>
-      ${e.rows.map(([k, c], i) => `<text class="${k === "PK" ? "pk" : ""}" x="${e.x + PAD + BW + 8}" y="${e.y + HH + 14 + i * RH}">${c}${k === "FK" ? ` <tspan fill="${css("--muted")}">→</tspan>` : ""}</text>`).join("")}
+      ${e.rows.map(([k, c], i) => `<text class="${k === "PK" ? "pk" : ""}" x="${e.x + PAD + BW + 8}" y="${e.y + HH + 16 + i * RH}">${c}${k === "FK" ? ` <tspan fill="${css("--muted")}">→</tspan>` : ""}</text>`).join("")}
     </g>`).join("");
   return `<svg viewBox="-6 0 1012 ${Math.max(...Object.keys(ERD).map(t => ERD[t].y + h(t))) + 6}" role="img" aria-label="Entity-relationship diagram of the MIMIC-IV tables used">${ribbons}${tables}</svg>`;
 }
