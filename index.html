@@ -90,9 +90,8 @@
   #built svg text.nm { font-size: 12px; font-weight: 600; fill: var(--ink, #222); }
   #built svg text.nm tspan { font-weight: 400; fill: var(--muted, #888); }
   #built svg text.pk { font-weight: 600; fill: var(--ink, #222); }
-  #built svg .bg { fill: transparent; transition: fill .15s; }
-  #built svg .tbl.hb-hot .bg { fill: #0000000a; }
-  #built svg .bar { transition: opacity .15s; }
+  #built svg .bg { fill: var(--page, #fff); stroke: var(--line, #ddd); stroke-width: 1.2; transition: stroke .15s; }
+  #built svg .tbl.hb-hot .bg { stroke: var(--ink-2, #444); }
   #built svg.lit .tbl:not(.hb-hot) { opacity: .35; }
   #built svg .fk { fill: none; stroke-linecap: round; }
   #built svg .klabel { fill: var(--muted, #888); font-size: 10px; }
@@ -196,17 +195,17 @@ const TW = 190, RH = 14, HH = 18;
 
 const MOD_COLOR = { ed: "--c1", hosp: "--c2", icu: "--c8" };    // same palette as the Sankey
 function erdSvg() {
-  const BW = 10;                                                     // table bar width, like a Sankey node
-  const h = (t) => HH + ERD[t].rows.length * RH + 4;
+  const BW = 6, PAD = 4;                                             // colored stripe inside each table card
+  const h = (t) => HH + ERD[t].rows.length * RH + 8;
   const col = (t) => css(MOD_COLOR[ERD[t].mod]);
-  const m = (t) => { const e = ERD[t]; return { bx: e.x + BW / 2, top: e.y, bot: e.y + h(t), l: e.x, r: e.x + TW, cy: e.y + h(t) / 2 }; };
+  const m = (t) => { const e = ERD[t]; return { bx: e.x + PAD + BW / 2, top: e.y, bot: e.y + h(t), l: e.x, r: e.x + TW, cy: e.y + h(t) / 2 }; };
   const ribbons = FKS.map(([from, to, key]) => {
     const a = m(from), b = m(to);
     let d, lx, ly, anchor = "middle";
     if (from === "admissions" && to === "patients") {              // arc over the top row
       d = `M${a.bx},${a.top} C${a.bx},${4} ${b.bx},${4} ${b.bx},${b.top}`; lx = (a.bx + b.bx) / 2; ly = 12;
     } else if (a.top === b.top) {                                      // same row: side to side
-      const [x1, x2] = a.l > b.l ? [a.l, b.r - 8] : [a.r - 8, b.l]; d = `M${x1},${a.top + 26} L${x2},${b.top + 26}`; lx = (x1 + x2) / 2; ly = a.top + 20;
+      const [x1, x2] = a.l > b.l ? [a.l, b.r] : [a.r, b.l]; d = `M${x1},${a.top + 26} L${x2},${b.top + 26}`; lx = (x1 + x2) / 2; ly = a.top + 20;
     } else if (b.top > a.top) {                                        // straight down to a lookup table
       d = `M${a.bx},${a.bot} L${b.bx},${b.top}`; lx = a.bx + 8; ly = (a.bot + b.top) / 2 + 3; anchor = "start";
     } else {                                                           // bottom row up to top row
@@ -215,10 +214,10 @@ function erdSvg() {
     return `<path class="fk" d="${d}" stroke="${col(from)}66" stroke-width="5"/><text class="klabel" x="${lx}" y="${ly}" text-anchor="${anchor}">${key}</text>`;
   }).join("");
   const tables = Object.entries(ERD).map(([t, e]) => `<g class="tbl" data-t="${t}">
-      <rect class="bg" x="${e.x - 4}" y="${e.y - 4}" width="${TW + 8}" height="${h(t) + 8}" rx="6"/>
-      <rect class="bar" x="${e.x}" y="${e.y}" width="${BW}" height="${h(t)}" rx="2" fill="${col(t)}"/>
-      <text class="nm" x="${e.x + BW + 8}" y="${e.y + 12}"><tspan>${e.mod}.</tspan>${t}</text>
-      ${e.rows.map(([k, c], i) => `<text class="${k === "PK" ? "pk" : ""}" x="${e.x + BW + 8}" y="${e.y + HH + 11 + i * RH}">${c}${k === "FK" ? ` <tspan fill="${css("--muted")}">→</tspan>` : ""}</text>`).join("")}
+      <rect class="bg" x="${e.x}" y="${e.y}" width="${TW}" height="${h(t)}" rx="6"/>
+      <rect class="bar" x="${e.x + PAD}" y="${e.y + PAD}" width="${BW}" height="${h(t) - 2 * PAD}" rx="3" fill="${col(t)}"/>
+      <text class="nm" x="${e.x + PAD + BW + 8}" y="${e.y + 15}"><tspan>${e.mod}.</tspan>${t}</text>
+      ${e.rows.map(([k, c], i) => `<text class="${k === "PK" ? "pk" : ""}" x="${e.x + PAD + BW + 8}" y="${e.y + HH + 14 + i * RH}">${c}${k === "FK" ? ` <tspan fill="${css("--muted")}">→</tspan>` : ""}</text>`).join("")}
     </g>`).join("");
   return `<svg viewBox="-6 0 1012 ${Math.max(...Object.keys(ERD).map(t => ERD[t].y + h(t))) + 6}" role="img" aria-label="Entity-relationship diagram of the MIMIC-IV tables used">${ribbons}${tables}</svg>`;
 }
